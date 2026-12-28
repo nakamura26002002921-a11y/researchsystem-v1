@@ -394,3 +394,22 @@
 
 ### 未解決・未検証
 - Q2/Q6 はモデルが題名をそのまま来歴ツールへ渡し、Q7/Q8 は検索ツールを呼ばなかった。追加調整は次の指示待ち。
+
+## 2026-12-28 OpenRouter 中継・agent 失敗削減
+
+### やったこと
+- `llm-egress` Compose profile と nginx 中継を追加した。通常の app は `internal` のみで、明示的な `openrouter` profile のときだけ外部へ中継する。APIキーや本文を nginx のアクセスログに出さない設定にした。
+- `LLM_MIN_INTERVAL`、評価の `--limit` / JSON `question_count`、HTTP status を含む安全な LLM 接続エラー表示を追加した。
+- `agent_format.py` に結果整形を分離し、記録名を `search` して `related` を返す trace フォールバック、一度だけの検索促しを追加した。canary 非混入テストも追加した。
+- README、AGENTS.md、SECURITY、VERIFY、アーキテクチャ登録を更新した。
+
+### 実行したコマンドと結果
+- 変更前 `~/.local/bin/uv run pytest -q` → **99 passed, 144 subtests passed**。
+- 変更後 `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q` → **106 passed, 144 subtests passed**。
+- モック評価 → 再現率 **100%**、誤引用 **0**、記録なし **2/2**。
+- GPU確認 → **8192 MiB total / 7655 MiB free**、計算プロセスなし。qwen2.5:7b を再利用し、実LLM評価 → 再現率 **62%**、誤引用 **1**、記録なし **2/2**、エラー **0**。
+- OpenRouter中継確認 → キーなし POST は **401**、app から外部への直通は **blocked**。OpenRouter評価はキーを使わず未実行。
+- 評価後に Ollama を停止し、app を `LLM_MODE=mock` に戻した。`trace-eval-latest.json` を回収した。
+
+### 未解決・未検証
+- OpenRouter の実モデル評価は利用者の API キーが必要なため未実行。qwen2.5:7b では Q5/Q8 の正解引用不足と Q7 の誤引用1件が残る。
