@@ -12,6 +12,8 @@ from unittest.mock import patch
 import yaml
 
 from tests.base import ROOT
+from features.eval_domain_questions import QUESTIONS
+from lib.db import key_to_id
 
 
 class RecordingSearchLLM:
@@ -154,3 +156,17 @@ class Domains(unittest.TestCase):
         self.assertEqual(self.tool("decide", "aoki", id=proposal["id"], approve=True)[1]["status"], 404)
         self.assertEqual(self.tool("propose", "aoki", "agent", payload={"type": "note", "title": "不可視提案", "links": []},
                                   sources=[math_node])[1]["status"], 404)
+
+    def test_domain_evaluation_questions_have_visible_expected_records(self):
+        grouped = {domain: [item for item in QUESTIONS if item["domain"] == domain]
+                   for domain in ("game", "math", "history")}
+        self.assertEqual({domain: len(items) for domain, items in grouped.items()},
+                         {"game": 12, "math": 12, "history": 12})
+        mapping = key_to_id(self.db)
+        for items in grouped.values():
+            self.assertEqual(sum(not item.get("no_record") for item in items), 8)
+            self.assertEqual(sum(item.get("no_record", False) for item in items), 4)
+            for item in items:
+                for key in item["expect"]:
+                    self.assertIn(key, mapping)
+                    self.assertEqual(self.tool("get_node", item["user"], "agent", id=mapping[key])[0], 0)
