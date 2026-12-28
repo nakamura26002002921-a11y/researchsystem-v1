@@ -1,7 +1,7 @@
 """提案。AI は直接書き込まず提案を作り、依頼した本人が承認して初めてグラフに反映される。"""
 import json
 
-from lib.access import Actor, LGError, find_visible, not_found, strictest, visible_row
+from lib.access import Actor, LGError, find_visible, not_found, strictest, validate_task, visible_row
 from lib.config import SENSITIVITIES, edge_allowed, load_schema
 from lib.db import audit, new_id, now
 from lib.graph import add_edge
@@ -18,10 +18,13 @@ def create_proposal(conn, actor: Actor, payload: dict, source_ids: list[str]) ->
     sources = _sources(conn, actor, source_ids)
     types = {s["id"]: s["type"] for s in sources}
     links = _check_links(payload, schema, types)
+    permissions = _inherit(sources)
+    validate_task(conn, actor, payload["type"], payload.get("attrs", {}),
+                  permissions["visibility"], permissions["project_id"])
     pid = new_id(conn, "P", "proposals")
     node = {"type": payload["type"], "title": payload["title"],
             "body": payload.get("body", ""), "attrs": payload.get("attrs", {})}
-    stored = {"node": node, "links": links, "source_node_ids": list(types), "permissions": _inherit(sources)}
+    stored = {"node": node, "links": links, "source_node_ids": list(types), "permissions": permissions}
     conn.execute("INSERT INTO proposals (id,requested_by,payload_json,created_at) VALUES (?,?,?,?)",
                  (pid, actor.user_id, json.dumps(stored, ensure_ascii=False), now()))
     audit(conn, actor, "create_proposal", list(types))

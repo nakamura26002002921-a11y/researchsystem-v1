@@ -29,6 +29,7 @@
         <button id="nav-home" type="button">検索</button>
         <button id="nav-chat" type="button">AIに質問</button>
         <button id="nav-create" type="button">新しい記録</button>
+        <button id="nav-tasks" type="button">タスク</button>
         <button id="nav-password" type="button">パスワード変更</button>
       </nav>
       <section id="home-view">
@@ -86,6 +87,48 @@
           </label>
           <button type="submit">作成</button>
           <button type="button" id="create-cancel">やめる</button>
+        </form>
+      </section>
+      <section id="tasks-view" hidden>
+        <h2>タスク</h2>
+        <label>状態
+          <select id="tasks-state">
+            <option value="">すべて</option>
+            <option value="todo">未着手</option>
+            <option value="doing">進行中</option>
+            <option value="done">完了</option>
+          </select>
+        </label>
+        <div id="tasks-list"></div>
+        <h3>タスクを作成</h3>
+        <form id="task-form">
+          <label>タイトル<input id="task-title" required></label>
+          <label>本文<textarea id="task-body" rows="4"></textarea></label>
+          <label>担当者<input id="task-assignee" required></label>
+          <label>期限<input id="task-due" type="date"></label>
+          <label>プロジェクト<select id="task-project"><option value="">なし</option></select></label>
+          <label>公開範囲
+            <select id="task-visibility">
+              <option value="project">プロジェクトのメンバー</option>
+              <option value="lab">ログイン済みの全員</option>
+              <option value="private">自分のみ</option>
+            </select>
+          </label>
+          <label>機密度
+            <select id="task-sensitivity">
+              <option value="public">public(公開可)</option>
+              <option value="internal" selected>internal(研究室内)</option>
+              <option value="restricted">restricted(限定)</option>
+            </select>
+          </label>
+          <label>初期状態
+            <select id="task-state">
+              <option value="todo">未着手</option>
+              <option value="doing">進行中</option>
+              <option value="done">完了</option>
+            </select>
+          </label>
+          <button type="submit">作成</button>
         </form>
       </section>
       <section id="password-view" hidden>

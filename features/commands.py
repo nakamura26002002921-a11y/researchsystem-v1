@@ -7,7 +7,7 @@ import json
 import sys
 from typing import Callable, NamedTuple
 
-from lib import graph, importer, nodes, proposals
+from lib import graph, importer, nodes, proposals, tasks
 from lib.access import LGError, make_actor
 from lib.config import db_path
 from lib.db import audit, connect
@@ -63,6 +63,13 @@ COMMANDS = {
     "projects": Command(
         "所属プロジェクトの一覧", {},
         lambda c, a, p: nodes.list_projects(c, a)),
+    "set_task_state": Command(
+        "タスクの状態を変更する(担当者またはownerのみ)",
+        {"id": (str, REQUIRED), "version": (int, REQUIRED), "state": (str, REQUIRED)},
+        lambda c, a, p: tasks.set_state(c, a, p["id"], p["version"], p["state"])),
+    "tasks": Command(
+        "自分のタスク一覧", {"state": (str, None)},
+        lambda c, a, p: tasks.list_tasks(c, a, p["state"])),
     "add_edge": Command(
         "エッジを追加(src の owner のみ)",
         {"src": (str, REQUIRED), "type": (str, REQUIRED), "dst": (str, REQUIRED), "note": (str, "")},

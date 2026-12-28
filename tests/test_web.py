@@ -149,3 +149,19 @@ class Web(SeededCase):
         c = self.client("sato", "pw-sato")
         r = c.post("/api/nodes", json={"type": "note", "title": "x", "owner_id": 99})
         self.assertEqual(r.status_code, 422)
+
+    def test_task_api_create_list_and_state(self):
+        c = self.client("sato", "pw-sato")
+        project_id = c.get("/api/projects").json()[0]["id"]
+        response = c.post("/api/tasks", json={
+            "title": "Webタスク", "body": "本文", "assignee": "suzuki", "due": "2026-12-31",
+            "project_id": project_id, "state": "todo",
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        task = response.json()
+        listed = c.get("/api/tasks", params={"state": "todo"})
+        self.assertEqual(listed.status_code, 200)
+        self.assertIn(task["id"], [item["id"] for item in listed.json()])
+        changed = c.patch(f"/api/tasks/{task['id']}/state", json={"version": 1, "state": "done"})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.json()["attrs"]["state"], "done")

@@ -10,6 +10,7 @@ from lib.access import (
     can_view,
     find_visible,
     member_projects,
+    validate_task,
     visible_row,
 )
 from lib.config import SENSITIVITIES, VISIBILITIES, load_schema
@@ -27,6 +28,7 @@ def create_node(conn, actor: Actor, *, type: str, title: str, body: str = "", pr
     if not isinstance(title, str) or not title.strip():
         raise LGError("title は空でない文字列で指定してください")
     check_fields(visibility, sensitivity, project_id)
+    validate_task(conn, actor, type, attrs or {}, visibility, project_id)
     if project_id is not None and project_id not in member_projects(conn, actor.user_id):
         raise LGError("所属していないプロジェクトには作成できません", 403)
     node_id, ts = new_id(conn, "N", "nodes"), now()
@@ -74,6 +76,7 @@ def update_node(conn, actor: Actor, node_id: str, *, version: int, title=None, b
         new_attrs["import_key"] = old_attrs["import_key"]  # 指定が無ければ元の値を保持する
     if new_attrs.get("import_key") != old_attrs.get("import_key"):
         raise LGError("import_key は変更できません")
+    validate_task(conn, actor, row["type"], new_attrs, new["visibility"], row["project_id"])
     cur = conn.execute(
         "UPDATE nodes SET title=?, body=?, visibility=?, sensitivity=?, attrs_json=?, "
         "version=version+1, updated_at=? WHERE id=? AND version=?",

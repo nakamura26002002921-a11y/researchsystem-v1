@@ -659,3 +659,19 @@
 ### 未解決・未検証
 - Q8は安定したが、固定MockLLMが質問に対して正解記録を選ばないため不足が残る。今回は評価値の調整を行わない。
 - 実LLMの分野横断評価、実機のegress経路、Docker smoke、ブラウザ確認は未検証。
+
+## 2026-12-29 Phase 9 作業2: 共同タスク
+
+### やったこと
+- `task` ノード型と `addresses` エッジを追加し、担当者・期限・状態(todo/doing/done)を検証するようにした。
+- タスクの担当者はWebで閲覧可能な利用者に限定し、作成・編集・提案作成・提案承認の全経路で検証するようにした。
+- 担当者またはownerだけがCLI/Webで状態だけを変更でき、AI/MCP経路は拒否する。version競合、改訂履歴、監査ログも既存経路で処理する。
+- `tasks` 一覧コマンドとWeb API・画面を追加した。状態絞り込み、期限順、タスク作成、状態変更に対応した。
+- 共同タスクの権限・提案・競合・Web APIを `tests/test_tasks.py` と `tests/test_web.py` に追加した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_tasks.py tests/test_web.py` → **26 passed in 14.82s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 作業3以降の議論ノード、origin表示、分野評価、バックアップ/復元、最終統合試験は未着手。

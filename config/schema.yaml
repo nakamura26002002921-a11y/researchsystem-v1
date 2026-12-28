@@ -14,6 +14,7 @@ node_types:
   - question
   - source
   - artifact
+  - task
 
 type_labels:
   theme: テーマ
@@ -27,6 +28,7 @@ type_labels:
   question: 問い
   source: 史料・資料
   artifact: 成果物
+  task: タスク
 
 edge_types:
   part_of:
@@ -50,6 +52,9 @@ edge_types:
   depends_on:
     src: ["artifact"]
     dst: ["artifact"]
+  addresses:
+    src: ["task"]
+    dst: ["question", "hypothesis", "decision"]
   revises:
     src: ["hypothesis"]
     dst: ["hypothesis"]

@@ -22,6 +22,7 @@ from features.web_models import (
 )
 from features.web_auth import build_router
 from features.web_metadata import build_router as build_metadata_router
+from features.web_tasks import build_router as build_tasks_router
 from features.llm import is_external_llm
 from features.web_startup import check_startup
 from lib import auth
@@ -180,5 +181,6 @@ def run(command: str, user, params: dict | None = None):
 
 app.include_router(build_router(current_user, COOKIE, histories, histories_lock))
 app.include_router(build_metadata_router(current_user, run))
+app.include_router(build_tasks_router(current_user, run))
 # 静的ファイル。これより後に登録した API は隠れるので、必ず末尾に置く
 app.mount("/", StaticFiles(directory=ROOT / "web" / "static", html=True), name="web")

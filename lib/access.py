@@ -1,10 +1,15 @@
 """誰が何を見られるか。権限の判定はこのファイルだけに置く。"""
 import sqlite3
+from datetime import date
+import re
 from typing import NamedTuple
 
 from lib.config import CHANNELS, SENSITIVITIES, channel_cap
 
 NOT_FOUND = "指定された記録が見つかりません。"  # 不存在と権限なしで同じ文言にする
+TASK_STATES = ("todo", "doing", "done")
+TASK_ATTRS = {"assignee", "due", "state"}
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class LGError(Exception):
@@ -20,6 +25,35 @@ class Actor(NamedTuple):
     name: str
     channel: str
     cap: str  # この経路で返してよい sensitivity の上限
+
+
+def validate_task(conn: sqlite3.Connection, actor: Actor, node_type: str, attrs: dict,
+                  visibility: str, project_id) -> None:
+    if node_type != "task":
+        return
+    if not isinstance(attrs, dict) or set(attrs) - TASK_ATTRS:
+        raise LGError("タスクのattrsは assignee / due / state だけ指定できます")
+    assignee = attrs.get("assignee")
+    if not isinstance(assignee, str) or not assignee.strip():
+        raise LGError("タスクには担当者assigneeが必要です")
+    if attrs.get("state") not in TASK_STATES:
+        raise LGError("タスクのstateはtodo / doing / doneのいずれかです")
+    due = attrs.get("due")
+    if due is not None:
+        if not isinstance(due, str) or not DATE_RE.fullmatch(due):
+            raise LGError("タスクのdueはYYYY-MM-DDで指定してください")
+        try:
+            date.fromisoformat(due)
+        except ValueError as exc:
+            raise LGError("タスクのdueは実在する日付で指定してください") from exc
+    row = conn.execute("SELECT id, name FROM users WHERE name = ?", (assignee,)).fetchone()
+    if row is None:
+        raise not_found()
+    target = Actor(row["id"], row["name"], "web", "restricted")
+    node = {"owner_id": actor.user_id, "visibility": visibility,
+            "project_id": project_id, "sensitivity": "restricted"}
+    if not can_view(conn, target, node):
+        raise not_found()
 
 
 def make_actor(conn: sqlite3.Connection, name: str, channel: str) -> Actor:
