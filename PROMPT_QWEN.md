@@ -7,112 +7,177 @@
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- 利用者が `9af306c` で `sh deploy/eval_gpu.sh` を実行し、結果の8ファイル(`trace-eval-{off,on}-*.json`)がリポジトリ直下にある。
-- 前回の確認では、コミット番号・セット名・モデル・エラー0は一致。オンは全問の最初の呼び出しが `prefetch: true`、オフは全呼び出しが `prefetch: false`。
-- **前回の「オフ4ファイルは無効」という判定は誤り。** 原因は指示書の「オフには無い」という曖昧な書き方。`prefetch: false` は「事前実行していない」という意味で、正しい記録(`features/evaluate.py` はすべての呼び出しにこの項目を書く)。有効の条件は「オフに `prefetch: true` の呼び出しが無い」こと。
-- **再評価はしない。** `deploy/eval_gpu.sh` を実行せず、利用者にも依頼しない。
-- `fresh` の記録なしはオフ・オンとも 1/2。実測前に固定した基準は「オンの記録なしが 2/2」を必要とするので、**不採用になる見込み**。基準はオフが 2/2 であることを想定していたが、結果を見たあとに読み替えない。
+- `0a1e450` まで完了。検索の事前実行は不採用(既定オフ、コードは残す)。`pytest` は 124 件。
+- 利用者は `docs/EVALUATION.md` の次の案「引用の指示だけを強化する」を進める。
+- この案の根拠は弱い。測る前に次の点を記録しておく。
+  - (b)「出たが引用しない」3件は `standard` の Q3・Q5・Q7 だけで、`standard` の正解には既知の誤りがある(Q7 など)。
+  - (a) 3件はすべて、モデルが一度も検索していない問だった(検索の精度の問題ではない)。
+  - `fresh` はオフで再現率 1.000 となり、改善を測れなかった。
+- そのため、新しい質問は記録の呼び名や題名の言葉をなるべく避けたものにし、採用基準に「判定不能」の条件を足す。
 
 ### 制約
 - この章は以降の章より優先する。
-- **今回は文書だけを変える。** コード、`seed/`、質問と正解、採点、プロンプト、既定値は変えない。
-- `trace-eval*.json` は実測の唯一の記録。**削除・移動・上書きしない。**コミットもしない。
+- 変えてよいのは、下の作業2〜4に書いたものだけ。`seed/`、既存の4セット、採点、既定値は変えない。
+- **作業2のコミット後は、質問・正解・指示文・採用基準を変えない。**結果を見たあとの調整もしない。
+- `trace-eval*.json` は実測の記録。削除・上書きしない。コミットしない。
 - 外部通信はしない。`.env` を開かない。パスワードや API キーを出力しない。
 - このサーバーは共用。他のコンテナを止めたり削除したりしない。`docker compose down`、`docker system prune`、`docker volume rm` は使わない。`git push` と `sudo` はしない。
+- コードの追加は `docs/ADDING_CODE.md` に従う。`features/agent.py` と `evaluate.py` は200行の上限に近い。超えるなら分ける。テストの条件は変えない。
 
 ### 作業0: 開始時の確認
-1. このファイルが未コミットなら、これだけを1つのコミットにする。
-2. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q`(前回は 124 件成功)。
-3. `git diff --stat 9af306c -- features lib config seed deploy` が空であることと、8ファイルがあることを確認する。違えば報告して停止する。
+このファイルだけをコミットし、`git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
 
-### 作業1: 結果を検証して集計する
-リポジトリ直下で、次をそのまま実行する(書き換えない。ファイルは読むだけ)。
+### 作業1: 既存の結果を `standard2` の正解で見直す(GPU 不要)
+リポジトリ直下で次を実行し、出力を `docs/EVALUATION.md` に「参考(公式の数値は変えない)」として記録する。ファイルが無ければ「未実施」と書いて進む。
 
 ```bash
 ~/.local/bin/uv run python - <<'EOF'
 import json
 
-COMMIT = "9af306c"
-SETS = ["standard", "standard2", "heldout", "fresh"]
-data = {}
-for cond in ("off", "on"):
-    for name in SETS:
-        d = json.load(open(f"trace-eval-{cond}-{name}.json", encoding="utf-8"))
-        data[cond, name] = d
-        bad = [k for k, ok in [("commit", d["git_commit"] == COMMIT), ("set", d["question_set"] == name),
-                               ("model", d["llm_model"] == "qwen2.5:7b"), ("errors", d["summary"]["errors"] == 0), ("count", len(d["questions"]) == 10)] if not ok]
-        for number, q in enumerate(d["questions"], 1):
-            flags = [bool(c.get("prefetch")) for c in q["tool_calls"]]
-            ok = (flags[:1] == [True] and not any(flags[1:])) if cond == "on" else not any(flags)
-            if not ok:
-                bad.append(f"Q{number}:prefetch")
-        print(f"検証 {cond:3} {name:9}: {'有効' if not bad else '無効 ' + str(bad)}")
-
-print("\n条件 | セット | 再現率 | 誤引用 | 記録なし | 自力tool | 平均秒")
-for (cond, name), d in data.items():
-    s = d["summary"]
-    print(f"{cond} | {name} | {s['recall_mean']:.3f} | {s['wrong_citation_count']} | {s['no_record_ok']}/2 | "
-          f"{s['tool_call_question_count']}/10 | {s['response_seconds_mean']:.1f}")
-
-off, on = data["off", "fresh"]["summary"], data["on", "fresh"]["summary"]
-checks = {"再現率 +0.15以上": on["recall_mean"] - off["recall_mean"] >= 0.15,
-          "誤引用が増えない": on["wrong_citation_count"] <= off["wrong_citation_count"],
-          "オンの記録なし 2/2": on["no_record_ok"] == 2}
-print("\n採用判定(fresh):", checks, "→", "条件を満たした" if all(checks.values()) else "満たさない")
-
-print("\n失敗の分類")
-for (cond, name), d in data.items():
-    count = {"a": [], "b": []}
-    for number, q in enumerate(d["questions"], 1):
-        if q["expected_ids"] and q["recall"] < 1:
-            found = {i for r in q["tool_results"] for i in r["returned_ids"]}
-            count["a" if any(i not in found for i in q["missing_ids"]) else "b"].append(f"Q{number}")
-    no_self = [f"Q{n}" for n, q in enumerate(d["questions"], 1)
-               if all(c.get("prefetch") for c in q["tool_calls"])]
-    print(f"{cond} {name}: (a)検索に出ない={count['a']} (b)出たが引用しない={count['b']} 自力tool無し={no_self}")
-
-print("\n記録なしで NG の回答")
-for (cond, name), d in data.items():
-    for number, q in enumerate(d["questions"], 1):
-        if not q["expected_ids"] and not q["no_record_ok"]:
-            print(f"- {cond} {name} Q{number} {q['question']}")
-            print(f"  引用={q['citations']} 未確認={q['unverified']} 定型文={'記録が見つかりません' in (q['answer'] or '')}")
-            print(f"  回答={(q['answer'] or '')[:300]!r}")
+old = json.load(open("trace-eval-off-standard.json", encoding="utf-8"))
+new = json.load(open("trace-eval-off-standard2.json", encoding="utf-8"))
+print("standard で再現率1未満だった問(下に無ければ該当なし):")
+for n, (x, y) in enumerate(zip(old["questions"], new["questions"]), 1):
+    if x["expected_ids"] and x["recall"] < 1:
+        want, got = set(y["expected_ids"]), set(x["citations"])
+        print(f"Q{n}: standard の正解 {x['recall']:.2f} / standard2 の正解 {len(want & got) / len(want):.2f} / "
+              f"回答が2回とも同じ={x['answer'] == y['answer']} / ツール呼び出し={len(x['tool_calls'])}")
 EOF
 ```
 
-- 出力の全体を報告に含める。
-- 「無効」が1つでもあれば、理由を報告して停止する。再評価はしない。
-- `docker` が使えれば `docker compose exec -T app python deploy/smoke.py` を実行する。使えなければ、利用者に同じコマンドの実行を依頼し、「未確認」と書いて先に進む。
+### 作業2: 質問・正解・指示文・基準を、実装より先にコミットする
+1. `features/eval_questions.py` の末尾に次を**そのまま**追加し、`evaluate.py` と `labgraph.py eval --set` に `fresh2` を加える。
 
-### 作業2: 結果と判定を記録する
-- `docs/EVALUATION.md`: 条件×セットの表(値を変えない)、採用基準の3項目それぞれの可否、結論。前回の無効判定を取り消した理由も1〜2行で書く。
-- `docs/DECISIONS.md`: 事前実行の採否と理由。不採用なら、コードは残して既定オフのままにする。
-- 注意書き: 「オン」は「事前実行あり・検索の促しなし」であること。記録ありは各セット8問で、1問が 12.5 ポイントに当たること。
+```python
+# 記録ありは、答えが1つの記録に特定できる問いだけ。題名の言葉や記録の呼び名はなるべく使わない。
+FRESH2 = [
+    {"q": "変異を入れると高温でも形が崩れにくくなる、と最初に予想した仮説はどれ?", "expect": ["sato:h1"]},
+    {"q": "見直し後の考えでは、何K以上になると接触の組み替えが始まるとされる?", "expect": ["sato:h2"]},
+    {"q": "シミュレーションを始める構造には何を使うことになっている?", "expect": ["sato:modeling-note"]},
+    {"q": "1つの温度だけでは変異の影響が分からないのでは、と指摘が出た話し合いはどれ?", "expect": ["sato:d-temperature"]},
+    {"q": "二次構造の再現性を重く見て片方の力場を推す意見にまとまった話し合いはどれ?", "expect": ["sato:d-forcefield"]},
+    {"q": "300 K・100 nsの計算の出力はどう評価された?", "expect": ["suzuki:r1"]},
+    {"q": "一番はじめの計算では、どの系を何本ずつ走らせた?", "expect": ["suzuki:e1"]},
+    {"q": "温度を3通りにした実験では、1本を何nsにした?", "expect": ["suzuki:e2"]},
+    {"q": "比較で劣った方の力場では、何が大きかった?", "expect": ["suzuki:r3"]},
+    {"q": "本番計算の出力の解析は誰に頼むことになった?", "expect": ["suzuki:r4"]},
+    {"q": "条件の変更は、いつから適用すると決まった?", "expect": ["suzuki:dec"]},
+    {"q": "反復ごとの初期速度の与え方はどこにまとめてある?", "expect": ["suzuki:md-note"]},
+    {"q": "tanaka、sato、suzukiの3人で解釈を話し合った結論は?", "expect": ["tanaka:d-analysis"]},
+    {"q": "300 Kを解析の中心にしなかったのはなぜ?", "expect": ["tanaka:dec3"]},
+    {"q": "解析の手順では、どの指標を計算することになっている?", "expect": ["tanaka:analysis-note"]},
+    {"q": "総説を読んで一般的な傾向をまとめたのはどの記録?", "expect": ["tanaka:survey-note"]},
+    {"q": "電子顕微鏡で観察した記録はある?", "expect": [], "no_record": True},
+    {"q": "ドッキング計算をした記録はある?", "expect": [], "no_record": True},
+    {"q": "試薬の発注について書いた記録はある?", "expect": [], "no_record": True},
+    {"q": "学会発表の予定を書いた記録はある?", "expect": [], "no_record": True},
+]
+```
 
-### 作業3: 失敗の内訳を記録する
-- 作業1の「失敗の分類」を `docs/EVALUATION.md` に転記する。`standard2` は `standard` と同じ質問なので、合計するときは除く。
-- 「記録なしで NG の回答」を、1件ずつ次に分類して記録する(回答は架空データなので短く引用してよい)。
-  - (i) 記録を引用して、関係があるかのように答えた
-  - (ii) 引用は無く、定型文と違う言い方で「無い」と答えた(採点の厳しさの問題)
-  - (iii) 引用は無く、記録に無い内容を作った
-- **採点は変えない。** (ii) があっても、今回の数値はそのまま。
+2. `docs/EVALUATION.md` に次を書く。
+   - 正解の規則: 質問の答えが書かれている記録を1件だけ正解にする。
+   - 追加する指示文(これ以外の文言にしない):
 
-### 作業4: 次の実験の案を1つだけ書く(実装しない)
-`standard`・`heldout`・`fresh` の**オフ**の結果で、次の3つの件数を数え、最も多いものを対象にする(同数なら上を優先)。
-1. 記録なしの NG → 「記録が無い」と判断させる方法
-2. (b) 検索に出たのに引用しない → 引用の指示、またはツール結果の見せ方
-3. (a) 検索に出ない → 検索語の作り方
+```
+- 回答を書く前に、ツール結果(related を含む)から質問に直接答える記録を選び、その記録IDを必ず回答に付けてください。
+- 理由や根拠を聞かれたときは、根拠になった記録のIDも付けてください。
+- 質問に直接答えない記録のIDは付けないでください。
+```
 
-`docs/EVALUATION.md` に「次の実験の案(未承認)」として、次を書く。
-- 対象の失敗と件数、変えるものを**1つだけ**
-- 測り方: 今の4セットは結果を見たので判定に使わない。**新しいセット(記録あり16問・記録なし4問を目安)を、実装より先に作ってコミットする**
-- 数値の採用基準(記録なしの条件は、比較するオフの値からの変化で書く)
+   - 採用基準(`fresh2` で、指示文なし=オフ、あり=オン を比較する):
+     - **オフの再現率が 0.85 を超えたら「判定不能」**とし、採用しない。
+     - それ以外は、(1) オンの再現率がオフより 0.15 以上高い(16問なので3問以上) (2) 誤引用がオフより多くない (3) 記録なしの成功数(4問中)がオフ以上。すべて満たせば「採用の条件を満たした」。
+3. この内容だけをコミットし、番号を控える。
 
-ここでは質問の作成も実装もしない。文書をコミットして停止し、利用者の承認を待つ。
+### 作業3: 指示文のオン/オフを実装する(既定オフ)
+- `features/agent_tools.py`: 作業2の指示文を `CITE_HINT` にする(末尾は改行)。次の2つの関数を足す(`lib.config.env` を使う)。
+  - `system_prompt(instructions)`: `LABGRAPH_AGENT_CITE_HINT=on` のときだけ `RULES + CITE_HINT + "\n" + instructions`。それ以外は今と同じ `RULES + "\n" + instructions`。
+  - `agent_options()`: `{"cite_hint": "on"か"off", "prefetch": "on"か"off"}` を返す。
+- `features/agent.py`: `RULES + "\n" + workflow["instructions"]` を `system_prompt(workflow["instructions"])` に置き換える。
+- `features/evaluate.py`: 結果の JSON の先頭部分に `agent_options` を必ず記録する。
+- `docker-compose.yml` の `app` に `LABGRAPH_AGENT_CITE_HINT: ${LABGRAPH_AGENT_CITE_HINT:-off}` を足す(**これが無いと、オンにしても効かない**)。`.env.example` にコメントで追記する。
+- テスト: オフの指示文が今と一致する、オンで指示文が入る、評価の JSON に `agent_options` が入る、compose にこの変数がある。
 
-### 完了したら
-次を報告して停止する: 作業1の出力、コミット番号、採否と理由、失敗の内訳、次の実験の案、未検証の項目(`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)。
+### 作業4: `deploy/eval_gpu.sh` を対応させる
+- `--compare prefetch|cite` を足す。省略時は `prefetch` で、今の動きとファイル名を変えない。
+- `cite` のときは、条件 `off`/`on` を `LABGRAPH_AGENT_CITE_HINT` に入れ、`LABGRAPH_AGENT_PREFETCH=off` を指定する。出力は `trace-eval-cite-<条件>-<セット>.json`。
+- `--sets` に `fresh2` を許可する。
+- 後始末の `smoke.py` の出力を `data/smoke-last.txt`(Git 対象外)にも保存して表示する。失敗は終了コードに反映する。
+- 偽の `docker` を使う既存のテストの方式で、`cite` の条件が `docker` に渡ることとファイル名を確認する。`sh -n` と `pytest` が通ったらコミットする。
+
+**ここで停止し**、利用者に次の実行を依頼する(質問の処理は4〜5分が目安)。
+```
+cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh --compare cite --sets fresh2
+```
+終わったら「作業5を再開して」と伝えてもらう。モックの値で代用しない。
+
+### 作業5: 判定と記録(利用者の実行後)
+1. 次を実行する(書き換えない)。
+
+```bash
+~/.local/bin/uv run python - <<'EOF'
+import json
+import subprocess
+
+data = {c: json.load(open(f"trace-eval-cite-{c}-fresh2.json", encoding="utf-8")) for c in ("off", "on")}
+bad = []
+for c, d in data.items():
+    checks = {"set": d["question_set"] == "fresh2", "model": d["llm_model"] == "qwen2.5:7b",
+              "errors": d["summary"]["errors"] == 0, "count": len(d["questions"]) == 20,
+              "option": d.get("agent_options") == {"cite_hint": c, "prefetch": "off"}}
+    bad += [f"{c}:{key}" for key, ok in checks.items() if not ok]
+commits = sorted({d["git_commit"] for d in data.values()})
+diff = subprocess.run(["git", "diff", "--stat", commits[0], "--", "features", "lib", "config", "seed"],
+                      capture_output=True, text=True)
+if len(commits) != 1 or diff.returncode or diff.stdout.strip():
+    bad.append(f"コミット不一致または測定後の変更 {commits}")
+print("検証:", "有効" if not bad else f"無効 {bad}")
+
+print("条件 | 再現率 | 誤引用 | 記録なし | 自力tool | 平均秒")
+for c, d in data.items():
+    s = d["summary"]
+    print(f"{c} | {s['recall_mean']:.4f} | {s['wrong_citation_count']} | {s['no_record_ok']}/4 | "
+          f"{s['tool_call_question_count']}/20 | {s['response_seconds_mean']:.1f}")
+
+for c, d in data.items():
+    kinds = {"検索していない": [], "(a)検索に出ない": [], "(b)出たが引用しない": []}
+    for n, q in enumerate(d["questions"], 1):
+        if q["expected_ids"] and q["recall"] < 1:
+            found = {i for r in q["tool_results"] for i in r["returned_ids"]}
+            if not q["tool_calls"]:
+                kinds["検索していない"].append(n)
+            else:
+                missing = any(i not in found for i in q["missing_ids"])
+                kinds["(a)検索に出ない" if missing else "(b)出たが引用しない"].append(n)
+    print(c, "失敗の分類:", kinds)
+
+pairs = list(enumerate(zip(data["off"]["questions"], data["on"]["questions"]), 1))
+print("改善した問:", [n for n, (x, y) in pairs if y["recall"] > x["recall"]])
+print("悪化した問:", [n for n, (x, y) in pairs if y["recall"] < x["recall"]])
+for c, d in data.items():
+    for n, q in enumerate(d["questions"], 1):
+        if not q["expected_ids"] and not q["no_record_ok"]:
+            print(f"記録なしNG {c} Q{n} 引用={q['citations']} 回答={(q['answer'] or '')[:200]!r}")
+
+off, on = data["off"]["summary"], data["on"]["summary"]
+if bad:
+    print("判定: 無効")
+elif off["recall_mean"] > 0.85:
+    print("判定: 判定不能(オフが高すぎて +0.15 を確認できない)→ 採用しない")
+else:
+    checks = {"再現率 +0.15以上": on["recall_mean"] - off["recall_mean"] >= 0.15,
+              "誤引用が増えない": on["wrong_citation_count"] <= off["wrong_citation_count"],
+              "記録なし成功がオフ以上": on["no_record_ok"] >= off["no_record_ok"]}
+    print("判定:", "採用の条件を満たした" if all(checks.values()) else "満たさない", checks)
+EOF
+```
+
+2. 出力を `docs/EVALUATION.md` に値を変えずに記録し、`docs/DECISIONS.md` と `docs/PROGRESS.md` を更新してコミットする。「無効」なら理由を報告して停止する。
+3. `data/smoke-last.txt` があれば、`OK` / `NG` を記録する。無ければ「未確認」と書く。
+4. **既定値は変えずに停止する。**条件を満たした場合は、既定をオンにするときに変える場所を列挙して、利用者の返事を待つ。
+
+### 完了したら(停止するたびに報告する)
+実行したコマンドと出力の要点、コミット番号、変更の要約、利用者への依頼コマンド、未検証の項目(`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)。
 
 ## 1. 背景と目的
 
@@ -204,6 +269,7 @@ YAMLフロントマター(`key, type, title, project, visibility, sensitivity, l
 - `propose_node` の payload は `type / title / body / attrs / links`。`to` はその会話でツールが返したノードのみ。`import_key` は拒否。承認は依頼者本人が1回だけ行い、承認時に権限を再確認してノードとエッジをまとめて作る。
 - 会話履歴はセッションごとにプロセス内メモリのみ。ログアウトで破棄し、見えなくなった記録があれば履歴を捨てる。Uvicorn は1ワーカー。
 - 監査ログは読み取り・書き込み・LLM 送信・提案の決定を記録する(本文は記録しない)。
+- 引用の指示の強化(実験中、既定オフ): `LABGRAPH_AGENT_CITE_HINT=on` のときだけ、システムプロンプトに引用の指示を足す。
 - 検索の事前実行(実験用、既定オフ): `LABGRAPH_AGENT_PREFETCH=on` のときだけ、履歴の無い質問の最初に、質問のキーワードで `search_nodes` を通常のツール呼び出しと同じ経路で実行する。記録に `prefetch: true` を付け、「モデルが自分で呼んだ数」に含めない。
 
 ### 4.5 ワークフロー(`config/workflows/*.yaml`)
