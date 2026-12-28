@@ -546,3 +546,17 @@
 
 ### 未解決・未検証
 - smokeのNG原因確認、ブラウザ、ネットワークを切った起動、実MCPクライアント、クラウドモデルは未検証。既定値の変更は行わない。
+
+## 2026-12-28 Phase 7 作業1: smoke原因調査
+
+### やったこと
+- `deploy/smoke.py`、`deploy/entrypoint.sh`、`docker-compose.yml`、`features/web_startup.py` を確認した。
+- `smoke.py` は3人分の `LABGRAPH_INITIAL_PASSWORD_*` を環境変数または `.env` から読み、DBの認証ハッシュと照合する。`entrypoint.sh` は既存DBを作り直さず、起動時に `web_startup.check_startup()` が3人分のパスワード設定を確認する。
+- 一時DB・一時サーバーを作り、テスト用パスワードで smoke を実行した。既存DBや共有ボリュームは使用していない。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **130 passed, 144 subtests passed in 146.25s**。
+- 一時DBで `labgraph.py seed --reset`、`labgraph.py serve`、`deploy/smoke.py` → **8項目すべてOK**。
+
+### 未解決・未検証
+- 実機のNG原因は、永続ボリュームのDBが保持するハッシュと現在の環境変数のパスワードが違うという仮説。実機のDBでは未確認で、作業2完了後に利用者が `user-password` で直す。
