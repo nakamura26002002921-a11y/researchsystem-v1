@@ -14,6 +14,29 @@ from urllib.parse import urlparse
 from lib.config import env
 
 
+def external_llm_error() -> str | None:
+    """外部LLMの利用条件に違反していれば、利用者向けの拒否理由を返す。"""
+    if not is_external_llm():
+        return None
+    if env("LABGRAPH_ALLOW_EXTERNAL_LLM") != "fictional-data-only":
+        return ("外部LLMへの送信を拒否しました。利用する場合は "
+                "LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only を設定してください。"
+                "送られるのは質問と、ツールが返した記録の本文です。"
+                "実データや非公開データは使わないでください。")
+    if env("LABGRAPH_AGENT_MAX_SENSITIVITY", "internal") == "restricted":
+        return ("外部LLMと LABGRAPH_AGENT_MAX_SENSITIVITY=restricted の組み合わせを拒否しました。"
+                "restricted の記録を外部へ送ることはできません。")
+    return None
+
+
+def is_external_llm() -> bool:
+    """明示した egress 中継経由の OpenRouter 接続かを判定する。"""
+    if env("LLM_MODE", "mock") != "openai":
+        return False
+    url = urlparse(env("LLM_BASE_URL", "http://127.0.0.1:8000/v1"))
+    return url.hostname == "llm-egress"
+
+
 def assert_private_url(url: str) -> None:
     """接続先の名前解決結果がすべて loopback / プライベートでなければ拒否する(データを外に出さない)。"""
     parsed = urlparse(url)

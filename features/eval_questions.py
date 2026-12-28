@@ -12,3 +12,17 @@ QUESTIONS = [
     {"q": "NMRスペクトルは何を示している?", "expect": [], "no_record": True},
     {"q": "次年度の科研費申請のスケジュールは?", "expect": [], "no_record": True},
 ]
+
+# 既存10問とは対象・言い回しを変えた保持評価。LLMの回答を見る前に正解を固定する。
+HELDOUT = [
+    {"q": "E1の初回シミュレーションで判明した課題は?", "expect": ["suzuki:r1"]},
+    {"q": "E3の比較では、どの力場が二次構造を保った?", "expect": ["suzuki:r3"]},
+    {"q": "E4本番MDはどんな条件で走らせた?", "expect": ["suzuki:e4"]},
+    {"q": "解析温度を330 Kに絞った判断の理由は?", "expect": ["tanaka:dec3"]},
+    {"q": "H1を見直すことになった直接の観測は?", "expect": ["suzuki:r2"]},
+    {"q": "R5で360 Kの平均RMSDはいくつ?", "expect": ["tanaka:r5"]},
+    {"q": "力場Bを選ぶ材料になった比較結果は?", "expect": ["suzuki:r3"]},
+    {"q": "E2では1温度あたり何本の反復を行った?", "expect": ["suzuki:e2"]},
+    {"q": "NMR測定の結果を示す記録はある?", "expect": [], "no_record": True},
+    {"q": "量子計算の入力ファイルに関する記録はある?", "expect": [], "no_record": True},
+]

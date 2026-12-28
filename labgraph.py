@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--trace", action="store_true", help="ツールの入出力も記録する")
     p.add_argument("--commit", default="unknown", help="--trace 用: Git コミット番号")
     p.add_argument("--limit", type=int, help="先頭から実行する質問数")
+    p.add_argument("--set", dest="question_set", choices=("standard", "heldout"), default="standard",
+                   help="評価セット(standard / heldout)")
     return parser
 
 
@@ -98,7 +100,8 @@ def run_ask(args) -> int:
 
 def run_eval(args) -> int:
     from features import evaluate
-    return evaluate.run(args.user, args.workflow, args.db, args.out, args.trace, args.commit, args.limit)
+    return evaluate.run(args.user, args.workflow, args.db, args.out, args.trace, args.commit, args.limit,
+                        args.question_set)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from features.web_models import (
     NodeCreate,
     NodeUpdate,
 )
+from features.llm import is_external_llm
 from features.web_startup import check_startup
 from lib import auth
 from lib.config import ROOT, db_path, env, load_schema, load_workflows
@@ -91,7 +92,8 @@ def logout(request: Request, response: Response):
 
 @app.get("/api/me")
 def me(user=Depends(current_user)):
-    return {"id": user["id"], "name": user["name"], "llm_mode": env("LLM_MODE", "mock")}
+    return {"id": user["id"], "name": user["name"], "llm_mode": env("LLM_MODE", "mock"),
+            "llm_external": is_external_llm()}
 
 
 # ---------- 参照・編集 ----------

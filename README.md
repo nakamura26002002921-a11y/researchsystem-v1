@@ -35,9 +35,13 @@ docker compose --profile gpu up -d
 ### OpenRouter の無料モデル(明示した場合だけ)
 
 `openrouter` profile は `llm-egress` だけが外部へ接続します。OpenRouter に送るデータは架空の seed データだけにし、API キーはファイルやチャットに保存せずシェルから渡してください。無料モデルの入力・出力は保存・学習に使われ得ます。
+外部送信には `LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` も必要です。送られるのは質問と、
+ツールが返した記録の本文です。キーは `app` コンテナの環境変数にあるため `docker inspect` で読めます。
+実データ・非公開の研究データは送らないでください。
 
 ```bash
 read -rs LLM_API_KEY && export LLM_API_KEY
+export LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only
 LLM_MODE=openai LLM_BASE_URL=http://llm-egress:8080/api/v1 \
 LLM_MODEL=liquid/lfm-3-1.7b:free LLM_MIN_INTERVAL=3.5 \
   docker compose --profile openrouter up -d --build

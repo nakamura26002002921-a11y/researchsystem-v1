@@ -413,3 +413,25 @@
 
 ### 未解決・未検証
 - OpenRouter の実モデル評価は利用者の API キーが必要なため未実行。qwen2.5:7b では Q5/Q8 の正解引用不足と Q7 の誤引用1件が残る。
+
+## 2026-12-28 外部LLMオプトインとHELDOUT評価セット
+
+### やったこと
+- `LLM_MODE=openai` かつ `LLM_BASE_URL` のホストが `llm-egress` の場合を外部LLMとして一か所で判定し、
+  `LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` の無い起動・askを拒否した。restrictedとの組み合わせも拒否し、
+  `/api/me` と画面バッジで外部送信中を表示するようにした。
+- OpenRouterへ送る内容、app環境のAPIキー、無料モデルの保存・学習利用、実データ禁止をREADME/SECURITYに記載した。
+- 既存10問の正解は変更せず、Q7/Q8のコードと文書の食い違いを調査した。直接回答の規則ではQ7=`tanaka:r5`、
+  Q8=`suzuki:r2`が自然だが、コードの正解は維持した。`HELDOUT` 10問と `--set heldout` を追加した。
+- `deploy/make_share_zip.sh` を追加し、gitで管理・未追跡かつ無視されていないファイルだけを共有zipに入れるようにした。
+
+### 実行したコマンドと結果
+- 開始時 `~/.local/bin/uv run pytest -q` → サンドボックスの127.0.0.1 bind拒否を除外して権限付き再実行、**106 passed, 144 subtests passed**。
+- `tests/test_architecture.py` → **8 passed**。外部LLMテスト → **6 passed**。評価テスト → **5 passed**。
+- 一時DBの標準mock評価 → 再現率 **100%**、記録なし **2/2**。HELDOUT mock評価 → 再現率 **62%**、記録なし **1/2**。
+- `nvidia-smi --query-gpu=memory.free --format=csv` → NVIDIA driverに接続できず、qwen2.5:7bのHELDOUT評価は未実行。
+- `LLM_API_KEY`、`LLM_MODEL`、外部オプトインはいずれも未設定。OpenRouter評価は未実行。
+- `./deploy/make_share_zip.sh` → `../labgraph-share.zip` **0.2 MB**。100 MB超過警告なし。`.env`、モデル、data、trace出力は除外確認済み。
+
+### 未解決・未検証
+- qwen2.5:7bのHELDOUT実測、OpenRouter実モデル、ブラウザの外部バッジ、ネットワーク切断起動、実MCPクライアントは未検証。

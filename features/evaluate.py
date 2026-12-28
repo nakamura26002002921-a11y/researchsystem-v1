@@ -16,9 +16,9 @@ from pathlib import Path
 
 from features.agent import orchestrate, run_command
 from features.agent_format import collect_node_ids
-from features.eval_questions import QUESTIONS
+from features.eval_questions import HELDOUT, QUESTIONS
 from features.eval_report import print_row, print_summary, save_report
-from features.llm import make_llm
+from features.llm import external_llm_error, make_llm
 from lib.config import db_path, env, load_workflows
 from lib.db import key_to_id
 
@@ -41,7 +41,8 @@ class UsageLLM:
 
 # ---------- 全体の流れ ----------
 def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=None,
-        trace: bool = False, commit: str = "unknown", limit: int | None = None) -> int:
+        trace: bool = False, commit: str = "unknown", limit: int | None = None,
+        question_set: str = "standard") -> int:
     db = Path(db or db_path())
     if not db.exists():
         print(f"DB がありません: {db}。先に labgraph.py seed を実行してください。", file=sys.stderr)
@@ -54,10 +55,19 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
         return 1
     mode = env("LLM_MODE", "mock")
     print(f"LLM_MODE={mode} / user={user} / workflow={workflow}")
+    policy_error = external_llm_error()
+    if policy_error:
+        print(policy_error, file=sys.stderr)
+        return 1
     if mode == "mock":
         print("注意: モックの数値は LLM の性能ではありません(配管の確認)。")
 
-    questions = QUESTIONS[:limit] if limit is not None else QUESTIONS
+    question_sets = {"standard": QUESTIONS, "heldout": HELDOUT}
+    if question_set not in question_sets:
+        print(f"評価セットがありません: {question_set}", file=sys.stderr)
+        return 1
+    selected = question_sets[question_set]
+    questions = selected[:limit] if limit is not None else selected
     mapping = key_to_id(db)
     rows = []
     for number, item in enumerate(questions, 1):
@@ -69,6 +79,7 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
 
     header = {"timestamp": datetime.now(timezone.utc).isoformat(), "llm_mode": mode,
               "llm_model": env("LLM_MODEL", "local-model"), "user": user, "workflow": workflow}
+    header["question_set"] = question_set
     if trace:
         header["git_commit"] = commit
     else:

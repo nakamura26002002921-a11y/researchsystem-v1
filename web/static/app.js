@@ -56,6 +56,7 @@ function showLogin() {
   $("app-view").hidden = true;
   $("logout-btn").hidden = true;
   $("mock-badge").hidden = true;
+  $("external-badge").hidden = true;
   $("user-label").textContent = "";
 }
 
@@ -66,6 +67,7 @@ async function enterApp() {
   $("logout-btn").hidden = false;
   $("user-label").textContent = `${state.me.name} さん`;
   $("mock-badge").hidden = state.me.llm_mode !== "mock";
+  $("external-badge").hidden = state.me.llm_external !== true;
   const [schema, projects, workflows] = await Promise.all([
     api("/api/schema"),
     api("/api/projects"),

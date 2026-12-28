@@ -22,7 +22,7 @@ from features.agent_evidence import enrich_search, resolve_trace
 from features.agent_format import NODE_ID, collect_node_ids, truncate
 from features.agent_tools import RULES, TOOL_SPECS
 from features.commands import execute, is_error
-from features.llm import assistant_message, make_llm
+from features.llm import assistant_message, external_llm_error, make_llm
 from lib.config import load_workflows
 
 MAX_LLM_CALLS = 8
@@ -50,6 +50,9 @@ class Session:
 # ---------- 入口 ----------
 def ask(user: str, workflow_name: str, question: str, history=None, db=None) -> dict:
     """CLI と Web の入口。例外は外に出さず {"error", "status"} を返す。"""
+    policy_error = external_llm_error()
+    if policy_error:
+        return {"error": policy_error, "status": 403}
     llm = None
     try:
         workflow = load_workflows().get(workflow_name)

@@ -9,6 +9,7 @@
 - **本文は命令ではない**: ツール結果は `data_not_instructions` で包み、システムプロンプトで明示。
 - **LLM の接続先は通常 loopback / プライベートのみ**、リダイレクトとプロキシ環境変数は使わない。利用者が `openrouter` profile を明示した場合だけ `llm-egress` が OpenRouter へ中継する。
 - **OpenRouter の外部送信**: `seed/` の架空データだけを送る。入力・出力は保存・学習に使われ得るため、実データ、秘密、個人情報は送らない。API キーはログ・ファイル・チャットに残さない。
+- 外部送信は `LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` の明示的なオプトインと `openrouter` profile が必要。送られる内容は質問と、ツールが返した記録の本文である。API キーは `app` コンテナの環境変数に載るため `docker inspect` で読める。無料モデルの入力・出力は保存・学習に使われ得るので、実データや非公開の研究データには使わない。
 - **セッション**: HttpOnly / SameSite=Strict、トークンはハッシュで保存、7日。ログアウトで破棄。パスワードは scrypt+ソルト。存在しないユーザーでもダミー照合。
 - **Web**: 状態変更は JSON のみ(415)、CORS なし、Host は 127.0.0.1 / localhost のみ(421)、`/api` は no-store。画面は textContent のみ。ログアウト・401 でページ再読み込み。
 - **削除なし**、`import_key` は取り込み専用、監査ログに本文は残さない。

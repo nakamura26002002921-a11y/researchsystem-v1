@@ -8,3 +8,5 @@
 - 構成整理: 入口を labgraph.py に統一。Web・AI・MCP はサブプロセスではなく features/commands.py の execute() を直接呼ぶ(権限の経路は同じ。ツールごとの60秒タイムアウトは無くなる)。
 - トップダウンの条件を docs/ARCHITECTURE.md に定義し、tests/test_architecture.py で守る。
 - 2026-12-28 根拠添付: `search_nodes` の配列は維持し、LLM向けの結果に本文なしの `related` を追加する。
+- 2026-12-28 評価正解: 正解は質問に直接答える記録とし、来歴の根拠は質問が求める場合だけ含める。既存10問の正解は利用者が決めるまで変更しない。
+- 2026-12-28 HELDOUT: GPU driverに接続できなかったため、qwen2.5:7bの新10問評価は未実行とした。モック結果をLLM性能として扱わない。
