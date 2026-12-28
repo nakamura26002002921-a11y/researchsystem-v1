@@ -17,6 +17,28 @@ cd /Users/nakamuramashinnnosuke/Developments/lg
 
 ブラウザで http://127.0.0.1:8000/ を開きます。テストは `~/.local/bin/uv run pytest -q` で実行します。
 
+### 管理者と利用者の管理
+
+`seed --reset` は架空データと初期3利用者を作るだけです。既存DBを消さずに最初の管理者を決めるには、サーバーを起動したまま別の端末で次を実行します。パスワードは引数に書かず、端末の非表示入力を使います。
+
+```bash
+~/.local/bin/uv run python labgraph.py admin-bootstrap --name sato
+~/.local/bin/uv run python labgraph.py user-add --user sato --name nakamura
+~/.local/bin/uv run python labgraph.py user-password --user sato --name nakamura
+~/.local/bin/uv run python labgraph.py project-add --user sato --project md-team
+~/.local/bin/uv run python labgraph.py member-add --user sato --project md-team --name nakamura
+~/.local/bin/uv run python labgraph.py user-list --user sato
+~/.local/bin/uv run python labgraph.py project-list --user sato
+```
+
+管理者でない利用者には管理CLIの結果を返しません。利用者自身のパスワードは、ログイン後に画面の「パスワード変更」から変更できます。管理者の再設定や無効化では対象利用者のセッションも破棄されます。
+
+GUIのないサーバーへは、サーバー側の待受ポートを外部公開せずSSHトンネルを使います。Composeなら次のコマンドを手元のPCで実行し、SSHを開いたまま `http://127.0.0.1:8080/` をブラウザで開きます。`labgraph.py serve` を直接起動した場合は転送先とURLを8000にします。
+
+```bash
+ssh -N -L 8080:127.0.0.1:8080 <ユーザー>@<サーバー>
+```
+
 ### Docker Compose
 
 `.env` に初期パスワードを設定してから実行します。モック構成なら GPU は不要です。
@@ -60,7 +82,7 @@ cd offline-package
 docker load -i labgraph-app.tar
 docker load -i nginx.tar
 [ -f .env ] || cp .env.example .env
-# .env に初期パスワードを設定
+# .env に seed 用の初期パスワードを設定
 docker compose up -d
 ```
 
