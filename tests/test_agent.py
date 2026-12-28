@@ -78,6 +78,27 @@ class Agent(SeededCase):
         self.assertNotIn("記録が見つかりません", result["answer"])
         self.assertTrue(result["history"]["source_ids"])
 
+    def test_trace_name_is_searched_and_related_is_returned(self):
+        llm = RecordingLLM([call("trace_provenance", id="力場B"), say("終わり")])
+        self.run_agent("suzuki", "explain_decision", "力場B", llm)
+        messages = json.loads(llm.requests[1])
+        tool = json.loads(next(m["content"] for m in messages if m["role"] == "tool"))
+        self.assertTrue(tool["result"]["search"])
+        self.assertTrue(tool["result"]["related"])
+
+    def test_trace_search_cannot_leak_canary_related(self):
+        llm = RecordingLLM([call("trace_provenance", id="CANARY"), say("終わり")])
+        self.run_agent("tanaka", "explain_decision", "CANARY", llm)
+        for request in llm.requests:
+            self.assertNotIn("CANARY-PRIVATE-001", request)
+            self.assertNotIn("CANARY-RESTRICTED-002", request)
+
+    def test_answer_without_tool_gets_one_search_nudge(self):
+        llm = RecordingLLM([say("推測で答えます"), call("search_nodes", q="E2"), say("調べました")])
+        result = self.run_agent("suzuki", "explain_decision", "E2", llm)
+        self.assertIn("先に search_nodes で調べてください", llm.requests[1])
+        self.assertEqual([tool["name"] for tool in result["tools"]], ["search_nodes"])
+
     def test_agent_channel_cap_hides_restricted_even_from_owner(self):
         llm = RecordingLLM([call("search_nodes", q="CANARY"), say("終わり")])  # 検索語に全文字列を含めない
         self.run_agent("suzuki", "explain_decision", "x", llm)

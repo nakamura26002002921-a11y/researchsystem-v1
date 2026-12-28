@@ -201,6 +201,23 @@ Docker で配った環境では、MCP クライアントに次の stdio 設定�
 記入:
 ```
 
+## OpenRouter(利用者が API キーを持つ場合だけ)
+
+OpenRouter へ送るのは架空 seed データだけにします。API キーはシェルで入力し、`.env` やチャットへ貼りません。無料モデルの入力・出力は保存・学習に使われ得ます。
+
+```bash
+read -rs LLM_API_KEY && export LLM_API_KEY
+LLM_MODE=openai LLM_BASE_URL=http://llm-egress:8080/api/v1 \
+LLM_MODEL=liquid/lfm-3-1.7b:free LLM_MIN_INTERVAL=3.5 \
+  docker compose --profile openrouter up -d --build
+docker compose exec app python labgraph.py eval --user suzuki --limit 3
+docker compose --profile openrouter stop llm-egress
+unset LLM_API_KEY
+docker compose up -d app
+```
+
+`docker compose exec app` で `LLM_API_KEY` を表示しないこと、`docker compose logs` にキーを出さないことを確認します。OpenRouter 評価は利用者のキーが必要なため、この環境では実行しません。
+
 ### 8. 追跡評価と実 LLM 診断
 
 `deploy/trace_eval.py` を追加し、10問のツール引数・検索件数・エラー・返却 ID・引用・usage を質問ごとに保存できるようにした。2026-12-28 の Ollama/qwen2.5:7b 診断では、オーケストレーターの検索配列処理バグを修正後も、記録あり8問の再現率は0%、誤引用0、記録なし2/2、平均3.2秒だった。検索0件フォールバック、ツール説明変更、RULES 変更は各1回ずつ試したが結果に効果がなく撤回した。Ollama は `truncated=0` で、コンテキスト切り詰めは確認されなかった。

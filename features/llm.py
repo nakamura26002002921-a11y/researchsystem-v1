@@ -8,6 +8,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 from urllib.parse import urlparse
 
 from lib.config import env
@@ -38,11 +39,14 @@ class OpenAILLM:
         http = httpx.Client(trust_env=False, follow_redirects=False, timeout=120)
         self.client = openai.OpenAI(base_url=base_url, api_key=api_key or "none", http_client=http, max_retries=0)
         self.model = model
+        self.min_interval = max(0.0, float(env("LLM_MIN_INTERVAL", "0") or 0))
+        self.last_call = None
 
     def close(self) -> None:
         self.client.close()
 
     def complete(self, messages: list[dict], tools: list[dict]) -> dict:
+        self._wait_for_interval()
         resp = self.client.chat.completions.create(
             model=self.model, messages=messages, temperature=0,
             tools=[{"type": "function", "function": t} for t in tools] or None)
@@ -57,6 +61,13 @@ class OpenAILLM:
                 usage = usage.dict()
             result["usage"] = usage
         return result
+
+    def _wait_for_interval(self) -> None:
+        if self.last_call is not None:
+            remaining = self.min_interval - (time.monotonic() - self.last_call)
+            if remaining > 0:
+                time.sleep(remaining)
+        self.last_call = time.monotonic()
 
 
 _WORDS = re.compile(r"[A-Za-z0-9]+|[\u4e00-\u9fff\u30a0-\u30ff]+")

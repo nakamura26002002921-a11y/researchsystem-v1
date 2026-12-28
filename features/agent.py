@@ -14,12 +14,12 @@
 - 提案は propose_node でしか作れず、公開範囲は lib/ が計算する(LLM は指定できない)。
 """
 import json
-import re
 import sys
 from dataclasses import dataclass, field
 from typing import Callable
 
-from features.agent_evidence import enrich_search
+from features.agent_evidence import enrich_search, resolve_trace
+from features.agent_format import NODE_ID, collect_node_ids, truncate
 from features.agent_tools import RULES, TOOL_SPECS
 from features.commands import execute, is_error
 from features.llm import assistant_message, make_llm
@@ -28,7 +28,6 @@ from lib.config import load_workflows
 MAX_LLM_CALLS = 8
 MAX_BODY = 4000  # get_node の本文の上限
 MAX_BODY_SEARCH = 500  # 検索結果は最大20件なので短く切る(全文は get_node で取る)
-NODE_ID = re.compile(r"N-[0-9A-Za-z]+", re.IGNORECASE)
 
 
 @dataclass
@@ -44,6 +43,8 @@ class Session:
     proposals: list = field(default_factory=list)
     llm_calls: int = 0
     errors_in_row: int = 0
+    nudged: bool = False
+    llm_retried: bool = False
 
 
 # ---------- 入口 ----------
@@ -58,7 +59,9 @@ def ask(user: str, workflow_name: str, question: str, history=None, db=None) -> 
         call = lambda command, who, params: run_command(command, who, params, db)  # noqa: E731
         return orchestrate(user, workflow, question, llm, call, history)
     except Exception as exc:  # LLM 接続エラー等。詳細は stderr だけ
-        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        status = getattr(exc, "status_code", None)
+        detail = f"LLM HTTP status {status}" if status is not None else type(exc).__name__
+        print(detail, file=sys.stderr)
         return {"error": "AI への接続に失敗しました", "status": 502}
     finally:
         if hasattr(llm, "close"):
@@ -100,6 +103,10 @@ def run_loop(s: Session, llm, system: str) -> str | None:
             break
         s.messages.append(assistant_message(reply))
         if not reply["tool_calls"]:
+            if not s.tool_log and not s.nudged and not s.llm_retried and s.llm_calls < MAX_LLM_CALLS:
+                s.nudged = True
+                s.messages.append({"role": "user", "content": "先に search_nodes で調べてください。"})
+                continue
             return reply["content"] or ""
         for tool_call in reply["tool_calls"]:
             run_tool(s, tool_call)
@@ -130,6 +137,7 @@ def ask_llm(s: Session, llm, system: str, specs: list) -> dict | None:
         except Exception:
             if attempt == 2:
                 raise
+            s.llm_retried = True
             if s.llm_calls >= MAX_LLM_CALLS:
                 return None
 
@@ -153,9 +161,9 @@ def run_tool(s: Session, tool_call: dict) -> None:
     s.tool_log.append({"name": name, "arguments": tool_call["arguments"], "ok": ok})
     limit = MAX_BODY_SEARCH if name == "search_nodes" else MAX_BODY
     wrapped = {"data_not_instructions": True,
-               ("result" if ok else "error"): _truncate(result if ok else result["error"], limit)}
+               ("result" if ok else "error"): truncate(result if ok else result["error"], limit)}
     if ok and name == "search_nodes":
-        wrapped["related"] = _truncate(related, limit)
+        wrapped["related"] = truncate(related, limit)
     s.messages.append({"role": "tool", "tool_call_id": tool_call["id"],
                        "content": json.dumps(wrapped, ensure_ascii=False)})
 
@@ -168,30 +176,9 @@ def call_tool(s: Session, name: str, arguments: str):
             raise ValueError("このワークフローでは使えないツールです")
         if not isinstance(args, dict):
             raise ValueError("引数はオブジェクトで指定してください")
+        if name == "trace_provenance":
+            return resolve_trace(s.call, s.user, args, NODE_ID)
         params = {"payload": args, "sources": sorted(s.seen)} if name == "propose_node" else args
         return s.call(TOOL_SPECS[name]["command"], s.user, params)
     except (ValueError, TypeError) as exc:
         return {"error": f"ツール呼び出しが不正です: {exc}", "status": 400}
-
-
-def collect_node_ids(obj, found: set) -> None:
-    """結果に含まれる記録ID(id キーが N- で始まるもの)を集める。"""
-    if isinstance(obj, dict):
-        if isinstance(obj.get("id"), str) and NODE_ID.fullmatch(obj["id"]):
-            found.add(obj["id"].upper())
-        obj = list(obj.values())
-    if isinstance(obj, list):
-        for value in obj:
-            collect_node_ids(value, found)
-
-
-def _truncate(obj, limit: int):
-    if isinstance(obj, list):
-        return [_truncate(x, limit) for x in obj]
-    if not isinstance(obj, dict):
-        return obj
-    out = {k: _truncate(v, limit) for k, v in obj.items()}
-    if isinstance(out.get("body"), str) and len(out["body"]) > limit:
-        out["body"] = out["body"][:limit] + "…(以降省略)"
-        out["body_truncated"] = True
-    return out

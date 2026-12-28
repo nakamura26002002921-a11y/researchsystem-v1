@@ -14,7 +14,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from features.agent import collect_node_ids, orchestrate, run_command
+from features.agent import orchestrate, run_command
+from features.agent_format import collect_node_ids
 from features.eval_questions import QUESTIONS
 from features.eval_report import print_row, print_summary, save_report
 from features.llm import make_llm
@@ -40,7 +41,7 @@ class UsageLLM:
 
 # ---------- 全体の流れ ----------
 def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=None,
-        trace: bool = False, commit: str = "unknown") -> int:
+        trace: bool = False, commit: str = "unknown", limit: int | None = None) -> int:
     db = Path(db or db_path())
     if not db.exists():
         print(f"DB がありません: {db}。先に labgraph.py seed を実行してください。", file=sys.stderr)
@@ -48,19 +49,23 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
     if workflow not in load_workflows():
         print(f"ワークフローがありません: {workflow}", file=sys.stderr)
         return 1
+    if limit is not None and limit < 1:
+        print("--limit は1以上で指定してください", file=sys.stderr)
+        return 1
     mode = env("LLM_MODE", "mock")
     print(f"LLM_MODE={mode} / user={user} / workflow={workflow}")
     if mode == "mock":
         print("注意: モックの数値は LLM の性能ではありません(配管の確認)。")
 
+    questions = QUESTIONS[:limit] if limit is not None else QUESTIONS
     mapping = key_to_id(db)
     rows = []
-    for number, item in enumerate(QUESTIONS, 1):
+    for number, item in enumerate(questions, 1):
         row = evaluate_question(user, workflow, item, db, mapping, trace)
         print_row(number, row, item)
         rows.append(row)
     summary = summarize_scores([row["score"] for row in rows])
-    print_summary(summary, QUESTIONS)
+    print_summary(summary, questions)
 
     header = {"timestamp": datetime.now(timezone.utc).isoformat(), "llm_mode": mode,
               "llm_model": env("LLM_MODEL", "local-model"), "user": user, "workflow": workflow}
@@ -68,7 +73,8 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
         header["git_commit"] = commit
     else:
         header["mock_notice"] = "モックの数値は LLM の性能ではなく、ツール接続と採点処理の確認値です。" if mode == "mock" else None
-    report = {**header, "questions": [row["record"] for row in rows], "summary": summary}
+    report = {**header, "question_count": len(questions),
+              "questions": [row["record"] for row in rows], "summary": summary}
     prefix = "trace-eval" if trace else "eval"
     path = Path(out) if out else db.parent / f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
     save_report(path, report)

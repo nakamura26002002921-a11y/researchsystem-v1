@@ -32,6 +32,23 @@ GPU とローカル vLLM を使う場合は、モデルを `models/` に置き�
 docker compose --profile gpu up -d
 ```
 
+### OpenRouter の無料モデル(明示した場合だけ)
+
+`openrouter` profile は `llm-egress` だけが外部へ接続します。OpenRouter に送るデータは架空の seed データだけにし、API キーはファイルやチャットに保存せずシェルから渡してください。無料モデルの入力・出力は保存・学習に使われ得ます。
+
+```bash
+read -rs LLM_API_KEY && export LLM_API_KEY
+LLM_MODE=openai LLM_BASE_URL=http://llm-egress:8080/api/v1 \
+LLM_MODEL=liquid/lfm-3-1.7b:free LLM_MIN_INTERVAL=3.5 \
+  docker compose --profile openrouter up -d --build
+docker compose exec app python labgraph.py eval --user suzuki --limit 3
+docker compose --profile openrouter stop llm-egress
+unset LLM_API_KEY
+docker compose up -d app
+```
+
+無料枠には回数制限があるため、まず `--limit 3` で確認します。OpenRouter を使わない通常の起動では外部通信しません。
+
 管理機で `sh deploy/package_offline.sh` を実行すると、イメージを `offline-package/` に保存できます。GPU 用の `vllm.tar` は、管理機の `.env` に `VLLM_IMAGE_TAG` を設定した場合だけ作成されます。重みと `.env` は梱包に含まれません。研究室側では次のコマンドで受け取ったイメージを読み込みます。
 
 ```bash

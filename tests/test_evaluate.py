@@ -76,3 +76,17 @@ class EvaluationCase(SeededCase):
         self.assertEqual(trace["summary"]["wrong_citation_count"], evaluation["summary"]["wrong_citation_count"])
         self.assertEqual(trace["summary"]["no_record_ok"], evaluation["summary"]["no_record_ok"])
         self.assertEqual([q["recall"] for q in trace["questions"]], [q["recall"] for q in evaluation["questions"]])
+
+    def test_limit_keeps_only_the_first_questions(self):
+        environment = os.environ.copy()
+        environment.update({"LABGRAPH_DB": self.db, "LLM_MODE": "mock"})
+        output_path = Path(self._tmp.name) / "limited.json"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", "--user", "suzuki", "--limit", "3",
+             "--db", self.db, "--out", str(output_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["question_count"], 3)
+        self.assertEqual(len(report["questions"]), 3)

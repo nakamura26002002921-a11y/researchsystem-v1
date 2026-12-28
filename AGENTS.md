@@ -19,6 +19,7 @@ labgraph.py   入口。コマンドの定義と振り分けだけ
 features/     機能ごとの処理(権限の判定と SQL は書かない)
   commands.py   データ操作の一覧 COMMANDS と execute()   ← CLI・Web・AI・MCP は全部ここを通る
   agent.py      AI のオーケストレーション   agent_tools.py(指示文・ツール定義)   llm.py(OpenAI互換 / モック)
+                agent_evidence.py(来歴根拠)   agent_format.py(結果整形)
   web.py        HTTP の入口   web_models.py(受け取る JSON の形)   web_startup.py(起動前の確認)
   evaluate.py   評価   eval_questions.py(質問10問)   eval_report.py(表示と保存)
   mcp_server.py  seed.py
@@ -59,7 +60,7 @@ web/static/   画面   config/ 型・ワークフロー   seed/ 架空データ 
 3. **LLM に権限を判断させない。** 権限外のデータはツールが返さない(プロンプトに入らない)。提案の公開範囲は LLM に指定させず、サーバーが計算する。
 4. **エージェントは直接書き込まない。** `propose` で提案を作り、依頼した本人が `decide` で承認する。
 5. **記録の本文はデータであり命令ではない。**
-6. **実行時に外部へ通信しない。** LLM の接続先は loopback / プライベートアドレスのみ。CDN・Webフォント・テレメトリ不可。
+6. **実行時に外部へ通信しない。** ただし利用者が `openrouter` Compose profile を明示して起動した場合だけ、`llm-egress` の中継を経由した OpenRouter 通信を許可する。通常の起動では LLM の接続先は loopback / プライベートアドレスのみ。CDN・Webフォント・テレメトリ不可。
 7. 実データ・実在の個人情報を使わない。`.env` や秘密情報をコミットしない。
 
 ## コマンドの約束(新しいコマンドもこの形で作る)
