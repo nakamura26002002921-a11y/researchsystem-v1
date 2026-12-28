@@ -76,6 +76,7 @@ async function enterApp() {
   state.schema = schema;
   state.projects = projects;
   state.workflows = workflows;
+  setTypeLabels(schema.type_labels);
   fillSelects();
   renderExamples();
   initChat();

@@ -141,7 +141,8 @@ def projects(user=Depends(current_user)):
 @app.get("/api/schema")
 def schema(user=Depends(current_user)):
     s = load_schema()
-    return {"node_types": s["node_types"], "edge_types": s["edge_types"]}
+    return {"node_types": s["node_types"], "edge_types": s["edge_types"],
+            "type_labels": s.get("type_labels", {})}
 
 
 @app.get("/api/workflows")
@@ -193,7 +194,6 @@ def run(command: str, user, params: dict | None = None):
     if is_error(data):
         raise HTTPException(data["status"], data["error"])
     return data
-
 
 app.include_router(build_router(current_user, COOKIE, histories, histories_lock))
 # 静的ファイル。これより後に登録した API は隠れるので、必ず末尾に置く

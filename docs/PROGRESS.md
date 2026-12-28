@@ -579,3 +579,20 @@
 
 ### 未解決・未検証
 - 実機の永続DBでのsmoke NG原因の確認と、実LLM、Dockerコンテナ、実ブラウザのパスワード変更は未検証。利用者が再ビルド後に管理者CLIで既存利用者のパスワードを再設定してsmokeを再実行する必要がある。
+
+## 2026-12-29 Phase 8 作業0〜1: 分野共通の型とエッジ
+
+### やったこと
+- `explain_plan.md` を確認し、PROMPT_QWEN.md とともに Phase 8 の計画文書としてコミットした。
+- 作業0で一時DBを5回ずつseedし、モック評価を実行した。Q8の揺れを修正せず、原因だけを調査した。
+- 作業1で `question` / `source` / `artifact` 型を追加した。`answers` / `depends_on` を追加し、`supports` / `refutes` / `based_on` / `cites` の許容先を拡張した。
+- `type_labels` を `schema.yaml` に追加し、`/api/schema` から返すようにした。画面の型名表示は固定表を削除し、設定の `type_labels` を使い、未設定時は型名にフォールバックする。
+
+### 実行したコマンドと結果
+- `git status --short && git log --oneline -3 && ~/.local/bin/uv run pytest -q` → **136 passed、144 subtests passed in 158.71s**。
+- 一時DBで `seed --reset` + `eval --trace` を5回実行 → 再現率 **1.000 / 0.875 / 0.875 / 1.000 / 1.000**。Q8の正解引用は **5回中3回取得、2回不足**。
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_search_trace.py tests/test_web.py` → **32 passed in 17.53s**。
+
+### 未解決・未検証
+- モックQ8は、検索結果の同率時のID順がseedごとのランダムIDで変わり、固定MockLLMが先頭の実験/決定を選ぶため結果が揺れると判断した。今回は仕様どおり修正しない。
+- 3分野のデータ、追加ワークフロー、C1〜C3の受入テストは未着手。

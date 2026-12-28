@@ -12,16 +12,7 @@ function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
-const TYPE_LABELS = {
-  theme: "テーマ",
-  hypothesis: "仮説",
-  discussion: "議論",
-  experiment: "実験",
-  result: "結果",
-  decision: "決定",
-  note: "ノート",
-  paper: "論文",
-};
+let typeLabels = {};
 const VISIBILITY_LABELS = {
   private: "自分のみ",
   project: "プロジェクトのメンバー",
@@ -29,7 +20,11 @@ const VISIBILITY_LABELS = {
 };
 
 function typeLabel(type) {
-  return TYPE_LABELS[type] || type;
+  return typeLabels[type] || type;
+}
+
+function setTypeLabels(labels) {
+  typeLabels = labels && typeof labels === "object" ? labels : {};
 }
 
 function nodeButton(node, onOpen) {
