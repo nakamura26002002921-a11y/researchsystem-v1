@@ -165,3 +165,14 @@ class Web(SeededCase):
         changed = c.patch(f"/api/tasks/{task['id']}/state", json={"version": 1, "state": "done"})
         self.assertEqual(changed.status_code, 200, changed.text)
         self.assertEqual(changed.json()["attrs"]["state"], "done")
+
+    def test_discussion_api_on_node_detail(self):
+        c = self.client("sato", "pw-sato")
+        target = c.post("/api/nodes", json={"type": "decision", "title": "Web議論対象", "visibility": "lab"}).json()
+        created = c.post(f"/api/nodes/{target['id']}/discussions", json={
+            "title": "Web議論", "body": "確認しました",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        listed = c.get(f"/api/nodes/{target['id']}/discussions")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json()[0]["title"], "Web議論")

@@ -675,3 +675,18 @@
 
 ### 未解決・未検証
 - 作業3以降の議論ノード、origin表示、分野評価、バックアップ/復元、最終統合試験は未着手。
+
+## 2026-12-29 Phase 9 作業3: 他人の記録への議論
+
+### やったこと
+- `discuss(target,title,body)` と `discussions(target)` を追加し、議論ノードと `discusses` エッジを同一トランザクションで作成・一覧化するようにした。
+- 対象が見えない場合は対象不存在と同じ404にし、議論の公開範囲・機密度は対象より広くできないようサーバーで検証する。任意の狭い指定は許可する。
+- 記録詳細に議論一覧と追加欄を追加し、APIも `GET/POST /api/nodes/{id}/discussions` として提供した。
+- 権限、不可視対象、公開範囲の制限、Web APIを `tests/test_discussions.py` と `tests/test_web.py` に追加した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_discussions.py tests/test_tasks.py tests/test_web.py` → **30 passed in 18.37s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 作業4以降のorigin表示、分野評価、バックアップ/復元、最終統合試験は未着手。

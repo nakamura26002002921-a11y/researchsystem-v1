@@ -139,7 +139,10 @@ async function runSearch() {
 
 async function openNode(id) {
   try {
-    const node = await api(`/api/nodes/${encodeURIComponent(id)}`);
+    const [node, discussions] = await Promise.all([
+      api(`/api/nodes/${encodeURIComponent(id)}`),
+      api(`/api/nodes/${encodeURIComponent(id)}/discussions`),
+    ]);
     state.node = node;
     renderNodeDetail($("node-view"), node, state.me, {
       projectName: (pid) => {
@@ -151,8 +154,20 @@ async function openNode(id) {
       onTrace: openTrace,
       onBack: () => showView("home-view"),
       onAddEdge: addEdge,
+      discussions,
+      onDiscuss: addDiscussion,
     });
     showView("node-view");
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+async function addDiscussion(targetId, title, body) {
+  try {
+    await send(`/api/nodes/${encodeURIComponent(targetId)}/discussions`, { title, body });
+    await openNode(targetId);
+    showMessage("議論を追加しました。");
   } catch (error) {
     handleError(error);
   }

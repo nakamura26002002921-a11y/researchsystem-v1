@@ -7,7 +7,7 @@ import json
 import sys
 from typing import Callable, NamedTuple
 
-from lib import graph, importer, nodes, proposals, tasks
+from lib import discussions, graph, importer, nodes, proposals, tasks
 from lib.access import LGError, make_actor
 from lib.config import db_path
 from lib.db import audit, connect
@@ -70,6 +70,14 @@ COMMANDS = {
     "tasks": Command(
         "自分のタスク一覧", {"state": (str, None)},
         lambda c, a, p: tasks.list_tasks(c, a, p["state"])),
+    "discuss": Command(
+        "記録に議論を付ける", {"target": (str, REQUIRED), "title": (str, REQUIRED), "body": (str, ""),
+                              "visibility": (str, None), "sensitivity": (str, None)},
+        lambda c, a, p: discussions.discuss(c, a, p["target"], p["title"], p["body"],
+                                            p["visibility"], p["sensitivity"])),
+    "discussions": Command(
+        "記録に付いた議論の一覧", {"target": (str, REQUIRED)},
+        lambda c, a, p: discussions.list_discussions(c, a, p["target"])),
     "add_edge": Command(
         "エッジを追加(src の owner のみ)",
         {"src": (str, REQUIRED), "type": (str, REQUIRED), "dst": (str, REQUIRED), "note": (str, "")},

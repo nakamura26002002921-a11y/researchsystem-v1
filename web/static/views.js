@@ -93,6 +93,41 @@ function renderNodeDetail(container, node, me, callbacks) {
   actions.appendChild(back);
   container.appendChild(actions);
   container.appendChild(buildEdgeForm(node, callbacks));
+  container.appendChild(buildDiscussionBox(node, callbacks));
+}
+
+function buildDiscussionBox(node, callbacks) {
+  const section = el("section", null, "discussion-box");
+  section.appendChild(el("h3", "議論"));
+  const list = el("div");
+  const discussions = callbacks.discussions || [];
+  if (discussions.length === 0) list.appendChild(el("p", "まだ議論はありません。"));
+  for (const discussion of discussions) {
+    const item = el("article", null, "discussion-item");
+    item.appendChild(el("h4", discussion.title));
+    item.appendChild(el("pre", discussion.body));
+    item.appendChild(el("small", discussion.updated_at));
+    list.appendChild(item);
+  }
+  section.appendChild(list);
+  const form = el("form");
+  const title = document.createElement("input");
+  title.required = true;
+  const titleLabel = el("label", "タイトル");
+  titleLabel.appendChild(title);
+  const body = document.createElement("textarea");
+  body.rows = 4;
+  const bodyLabel = el("label", "本文");
+  bodyLabel.appendChild(body);
+  const submit = el("button", "議論を追加");
+  submit.type = "submit";
+  form.append(titleLabel, bodyLabel, submit);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    callbacks.onDiscuss(node.id, title.value, body.value);
+  });
+  section.appendChild(form);
+  return section;
 }
 
 function buildEdgeForm(node, callbacks) {
