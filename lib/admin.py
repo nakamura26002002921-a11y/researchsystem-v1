@@ -14,6 +14,32 @@ def has_users(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
 
 
+def seed_domain_setup(conn: sqlite3.Connection, actor: Actor, users: tuple[str, ...],
+                      projects: tuple[str, ...], memberships: dict[str, tuple[str, ...]]) -> dict:
+    require_admin(conn, actor)
+    created_users = 0
+    for name in users:
+        validate_name(name)
+        if not user_exists(conn, name):
+            conn.execute("INSERT INTO users (name, password_hash) VALUES (?, ?)",
+                         (name, auth.hash_password(secrets.token_urlsafe(24))))
+            created_users += 1
+    created_projects = 0
+    for name in projects:
+        name = validate_project(name)
+        before = conn.total_changes
+        conn.execute("INSERT OR IGNORE INTO projects (name) VALUES (?)", (name,))
+        created_projects += int(conn.total_changes > before)
+    for username, project_names in memberships.items():
+        user = target_user(conn, username)
+        for project_name in project_names:
+            project = target_project(conn, project_name)
+            conn.execute("INSERT OR IGNORE INTO memberships (user_id, project_id) VALUES (?, ?)",
+                         (user["id"], project["id"]))
+    audit(conn, actor, "seed_domains")
+    return {"users_created": created_users, "projects_created": created_projects}
+
+
 def user_exists(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute("SELECT 1 FROM users WHERE name = ?", (name,)).fetchone() is not None
 

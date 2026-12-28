@@ -596,3 +596,20 @@
 ### 未解決・未検証
 - モックQ8は、検索結果の同率時のID順がseedごとのランダムIDで変わり、固定MockLLMが先頭の実験/決定を選ぶため結果が揺れると判断した。今回は仕様どおり修正しない。
 - 3分野のデータ、追加ワークフロー、C1〜C3の受入テストは未着手。
+
+## 2026-12-29 Phase 8 作業2: 3分野の架空データ
+
+### やったこと
+- `seed-domains --user <管理者> [--db パス]` を追加した。管理者CLIの経路で4利用者(`aoki`、`ito`、`ueno`、`mori`)と3プロジェクトを作り、moriを数学・歴史の両方に所属させる。
+- 新規利用者のパスワードはランダムハッシュだけをDBに保存し、出力しない。既存利用者のパスワードと管理者フラグは変更しない。
+- `seed_domains/` にゲーム開発11件、数学11件、歴史12件の架空Markdownを追加した。各分野に問いから決定・根拠へつながる来歴とCANARYを含めた。
+- 同じコマンドを再実行してもノード・エッジを重複させないよう、既存のMarkdown取り込みの冪等性を利用した。
+
+### 実行したコマンドと結果
+- 一時DBで `seed --reset` → `admin-bootstrap` → `seed-domains` → **users_created=4、projects_created=3、created=34、links=36**。
+- 同じ一時DBで `seed-domains` を再実行 → **users_created=0、projects_created=0、created=0、unchanged=34、links=36**。
+- SQLite確認 → **nodes=64、edges=78** (標準seed 30/42 + 分野データ34/36)。
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_search_trace.py` → **19 passed in 7.13s**。
+
+### 未解決・未検証
+- 追加ワークフローとC1〜C3の受入テストは未着手。新規利用者のログインは管理者が `user-password` で設定してから確認する。

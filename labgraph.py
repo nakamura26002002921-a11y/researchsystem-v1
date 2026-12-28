@@ -43,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(f"--{param.replace('_', '-')}", dest=param)
 
     add("seed", run_seed, "架空データを投入する").add_argument("--reset", action="store_true", help="既存DBを作り直す")
+    p = add("seed-domains", run_seed_domains, "分野別の架空データを追加する")
+    p.add_argument("--user", required=True)
+    p.add_argument("--db")
     add("serve", run_serve, "Web サーバーを起動する")
     add("mcp", run_mcp, "MCP サーバーを起動する(利用者は LABGRAPH_MCP_USER)")
     add_admin_commands(sub)
@@ -102,6 +105,11 @@ def run_data(args) -> int:
 def run_seed(args) -> int:
     from features import seed
     return seed.main(args.reset)
+
+
+def run_seed_domains(args) -> int:
+    from features import seed_domains
+    return seed_domains.main(args.user, args.db)
 
 
 def run_serve(args) -> int:
