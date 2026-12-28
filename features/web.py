@@ -21,10 +21,11 @@ from features.web_models import (
     NodeUpdate,
 )
 from features.web_auth import build_router
+from features.web_metadata import build_router as build_metadata_router
 from features.llm import is_external_llm
 from features.web_startup import check_startup
 from lib import auth
-from lib.config import ROOT, db_path, env, load_schema, load_workflows
+from lib.config import ROOT, db_path, env
 from lib.db import connect
 
 COOKIE = "labgraph_session"
@@ -133,24 +134,6 @@ def add_edge(body: EdgeCreate, user=Depends(current_user)):
     return run("add_edge", user, {"src": body.src_id, "type": body.type, "dst": body.dst_id, "note": body.note})
 
 
-@app.get("/api/projects")
-def projects(user=Depends(current_user)):
-    return run("projects", user)
-
-
-@app.get("/api/schema")
-def schema(user=Depends(current_user)):
-    s = load_schema()
-    return {"node_types": s["node_types"], "edge_types": s["edge_types"],
-            "type_labels": s.get("type_labels", {})}
-
-
-@app.get("/api/workflows")
-def workflows(user=Depends(current_user)):
-    keys = ("name", "label", "description", "example_questions")
-    return [{key: w[key] for key in keys} for w in load_workflows().values()]
-
-
 # ---------- AI への質問と提案 ----------
 @app.post("/api/chat")
 def chat(request: Request, body: Chat, user=Depends(current_user)):
@@ -196,5 +179,6 @@ def run(command: str, user, params: dict | None = None):
     return data
 
 app.include_router(build_router(current_user, COOKIE, histories, histories_lock))
+app.include_router(build_metadata_router(current_user, run))
 # 静的ファイル。これより後に登録した API は隠れるので、必ず末尾に置く
 app.mount("/", StaticFiles(directory=ROOT / "web" / "static", html=True), name="web")
