@@ -1,50 +1,69 @@
 # 実装依頼: LabGraph PoC
 
-あなたはこのリポジトリの実装担当です。先に `AGENTS.md`、このファイル、`docs/PROGRESS.md`、`docs/DECISIONS.md` を読んでください。コードは必要なファイルだけ読んでください。
+あなたはこのリポジトリの実装担当です。先に `AGENTS.md`(**読むだけ。書き換えない**)、このファイル、`docs/ADDING_CODE.md`、`docs/PROGRESS.md`、`docs/DECISIONS.md`、`docs/EVALUATION.md`、`docs/SECURITY.md` を読んでください。コードは `labgraph.py` → 対象の `features/` → `lib/` の順に、必要な所だけ読みます。
 これは**途中からの引き継ぎ**です。作り直さず、「0. 現在の状況と今回の作業」だけを行って停止してください。
-このファイルは仕様の正で、編集は不要です。ファイル構成と呼び出し方は `AGENTS.md` に従います。
+このファイルは仕様の正で、編集は不要です。
 
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- 根拠の添付(`features/agent_evidence.py`)は実装済み。作り直さない。
-- 実 LLM(`qwen2.5:7b`)の再現率は 0% → **31%**。誤引用 0、記録なし 2/2。
-- 残る失敗: Q2/Q6 は記録名をそのまま来歴ツールの `id` に渡した。Q7/Q8 はツールを呼ばずに答えた。
-- 利用者の希望: ローカル LLM に加えて OpenRouter の無料モデルでも動かしたい。
+- Phase 0〜6、入口の一本化(`labgraph.py` / `features/` / `lib/` / `tests/test_architecture.py`)、Ollama(`qwen2.5:7b`)、根拠添付と回復処理(`features/agent_evidence.py`)、OpenRouter 用の中継(`llm-egress`、プロファイル `openrouter`)まで実装済み。`pytest` 106 件成功(前回の報告)。**作り直さない。**
+- 評価(`labgraph.py eval`、10問、`qwen2.5:7b`): 0% → 31% → **62%**(誤引用1、記録なし 2/2、ツール呼び出し 9/10)。`docs/EVALUATION.md` に「この10問は調整にも使ったためベンチマークではない」とある。
+- 外部LLM: `llm-egress` は `POST /api/v1/chat/completions` だけを `openrouter.ai` に中継し、TLS を検証し、ログを出さない。`app` は `internal` のまま。キーは `app` の `LLM_API_KEY` から `Authorization` として中継に渡る(**`app` のコンテナ環境にキーが載る**)。キー無しの中継は 401、`app` からの外部直通は遮断。**API キーを使う実モデル評価は未実行。**
+- **以下は Claude(レビュー担当)が実物のコードを読んで見つけた点。自分で確認してから対応する。決めつけない。**
+  1. **外部LLMを使うことに明示的なオプトインが無い。** `LLM_BASE_URL` を `http://llm-egress:8080/api/v1` にするだけで、`assert_private_url` は通る(中継はプライベートアドレス)。画面は `llm_mode` が `mock` のときだけバッジを出す(`web/static/app.js`、`features/web.py` の `/api/me`)ので、**外部のクラウドへ送信中であることが利用者に見えない**。`LABGRAPH_AGENT_MAX_SENSITIVITY=restricted` との組み合わせも止まらない。
+  2. **評価の正解の定義が、文書とコードで食い違う。** `docs/EVALUATION.md` の表は Q7=`tanaka:r5`、Q8=`suzuki:r2`。`features/eval_questions.py` は Q7=`suzuki:e2`+`sato:h2`、Q8=`sato:h1`。Q8 は「H1を反証した**結果**はどれ?」なのに、コードの正解は結果 r2 ではなく仮説 h1。どちらが意図かは不明。
+  3. 62% は、調整に使った**同じ10問**での値。未知の質問での性能は分からない(8問中1問が 12.5 ポイント)。
+  4. 文書に古い参照が残っている(`agent/orchestrate.py`、`deploy/trace_eval.py`、`tools/*.py`)。
+  5. `.env.example` の例のモデル `liquid/lfm-3-1.7b:free` は 1.7B と小さく、上限の比較には向かない(利用者の判断事項)。
 
 ### 制約
 - この章は以降の章より優先する。
-- **外部通信の例外(利用者が承認)**: `openrouter` profile を明示して起動した場合だけ、中継サービス経由で `openrouter.ai` に送ってよい。既定の起動では外部へ通信しない。`app` のネットワークは `internal` のまま。`assert_private_url` は変えない。
-- OpenRouter に送ってよいのは `seed/` の架空データだけ。実データのある DB では使わない。
-- API キーを要求・表示・ファイルに保存しない。`.env` を開かない。`git push` と `sudo` はしない。
-- サーバーが共用の場合、操作してよいのはこのリポジトリの Compose のサービスだけ。
-- 評価の質問と正解は変えない。特定の質問や記録に合わせた調整はしない。
-- コードの追加は `docs/ADDING_CODE.md` に従う。`tests/test_architecture.py` の条件は変えない。
+- **外部通信の例外(利用者が承認済み)**: `openrouter` profile を明示した場合だけ、中継経由で `openrouter.ai` に送ってよい。既定の起動では外部へ通信しない。`app` のネットワークは `internal` のまま。`assert_private_url` は変えない。送ってよいのは `seed/` の架空データだけ。
+- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・`docker compose config` の表示に出さない。** `.env` を開かない。キーの有無は `[ -n "$LLM_API_KEY" ]` のように、値を表示せずに確認する。キーを設定した状態で `docker compose config` を実行しない。
+- このサーバーは**共用**。GROMACS のコンテナ(`gmx-gpu`、`nifty_robinson` など)を止める・削除する・再起動しない。`docker rm`、`docker kill`、`docker system prune`、`docker volume rm`、`docker compose down -v` は使わない。操作してよいのは、このリポジトリの `docker compose` のサービスだけ。
+- GPU を使う前に、`nvidia-smi --query-gpu=memory.free --format=csv` が 6000 MiB 以上で、`nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv` に他の計算プロセスが無いことを確認する。満たさなければ GPU を使う作業は「未実行」と書く。終わったら `docker compose stop ollama`、`app` をモックに戻し、`deploy/smoke.py` が全項目 `OK` であることを確認する。
+- `git push`、`sudo`、ファイアウォールの変更、`0.0.0.0` への公開、ポートの変更はしない。権限判定、Host 検証、`internal` ネットワークは緩めない。`docker` が `permission denied` なら、docker の手順を実行せず、利用者に実行してほしいコマンドを列挙する。
+- **既存の評価の質問10問と正解は、この作業では変更しない**(変更の要否は利用者が決める)。評価のために `agent/` 側のコードを調整しない。
+- コードの追加は `docs/ADDING_CODE.md` に従う。新しいファイルは `tests/test_architecture.py` の `LAYERS` に登録する。**1ファイル200行以内、1行120文字以内。** `tests/test_architecture.py` の条件は変えない。
+- 実行していない確認を「成功」と書かない。確認できなかったものは「未検証」と書く。
 
-### 作業1: OpenRouter への中継
-- `docker-compose.yml` に `llm-egress` を追加する。`profiles: [openrouter]`、既存の nginx と同じタグ、ネットワークは `internal` と `external`、ポートは公開しない。
-- 設定は `deploy/llm-egress/nginx.conf`。`POST /api/v1/chat/completions` だけを `https://openrouter.ai` に中継し、他は拒否する。TLS 証明書を検証し(`proxy_ssl_verify on`)、SNI と Host を `openrouter.ai` にする。本文と Authorization はログに出さない。
-- 使うときの値: `LLM_MODE=openai`、`LLM_BASE_URL=http://llm-egress:8080/api/v1`、`LLM_MODEL=liquid/lfm-3-1.7b:free`。キーは既存の `LLM_API_KEY`。`.env.example` にコメントで例を書く。
-- 無料枠は 1分20回・1日50回。環境変数 `LLM_MIN_INTERVAL`(秒、既定 0)で LLM 呼び出しの間隔を空けられるようにし、Compose から `app` に渡す。OpenRouter では 3.5。
-- `labgraph.py eval` に `--limit N`(先頭 N 問だけ)を追加し、結果の JSON に問数を残す。
-- エラー時は、キーを含めずに HTTP の状態コードを stderr に出す(429 と 401 を区別できるように)。
-- テスト: `app` は `internal` だけ、`llm-egress` は profile 指定でポート公開なし、間隔と `--limit` が効く。
-- `AGENTS.md`、`README.md`、`docs/SECURITY.md` に例外と使い方を書く。無料モデルは送った内容が保存・学習に使われ得ることも書く。
+### 作業1: 外部LLMのオプトインと、利用者に見える表示
+1. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して、開始時点を報告する(失敗があれば、ここで止まる)。
+2. **外部LLMの判定**を1か所に作る(`features/llm.py` か、足せなければ新ファイル): `LLM_MODE=openai` で、`LLM_BASE_URL` のホストが `llm-egress` のとき「外部」とする。
+3. **オプトイン**: 外部のとき、環境変数 `LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` が無ければ、`features/web_startup.py`(Web の起動)と `ask`(CLI・Web・評価の共通入口。`features/agent.py` の `ask`)で拒否する。メッセージに、何を設定すればよいかと、**送られる内容(質問と、ツールが返した記録の本文)**を日本語で書く。`.env.example` にコメントで変数名を書く(**値は入れない**)。
+4. **組み合わせの拒否**: 外部のとき `LABGRAPH_AGENT_MAX_SENSITIVITY=restricted` なら拒否する。
+5. **見える表示**: `/api/me` に外部かどうかを返し(`llm_mode` の意味は変えない)、画面の上部に「外部LLM(架空データ専用)」のバッジを出す(既存の「モックモード」バッジと同じ仕組み。画面は `textContent`)。起動時にも警告を stderr に出す。
+6. `docs/SECURITY.md` と `README.md` に、次を書く: 外部LLMの経路は例外であること、送られる内容、**API キーが `app` のコンテナ環境にある**こと(`docker inspect` で読める)、実データ・非公開の研究データでは使わないこと、無料モデルの入力・出力は保存・学習に使われ得ること。
+7. テスト(ネットワーク不要): 外部の判定、オプトイン無しの拒否、`restricted` との組み合わせの拒否、`/api/me` の表示用の値、通常(mock / ローカルの `llm`・`ollama`)では何も変わらないこと。
 
-### 作業2: ツール呼び出しの失敗を減らす
-- `features/agent.py` は 197 行(上限 200)。先に `_truncate`、`collect_node_ids`、`NODE_ID` を新しい `features/agent_format.py`(部品の行に登録)へ移す。
-- `trace_provenance` の `id` が記録ID(`N-…`)の形でないときは、その文字列で検索し、検索結果と `related` を返す。権限の経路は同じにする。
-- 一度もツールを呼ばずに答えようとしたときは、「先に search_nodes で調べてください」と1回だけ追加して続ける。2回目はそのまま回答にする。往復の上限は変えない。
-- テスト: 上の2つと、権限外の記録(canary)が `related` に入らないこと(前回テスト未追加)。
+### 作業2: 評価の見直し(**既存の10問と正解は変えない**)
+1. **正解の食い違いの調査(読み取りだけ)**: Q7 と Q8 について、`docs/EVALUATION.md` の表と `features/eval_questions.py` の正解を並べ、`seed/` の該当記録(r5、r2、h1、h2、e2)の `links` から、それぞれの正解候補が何を意味するか(質問に直接答える記録か、来歴の根拠か)を書く。**どちらが自然かの見立て**を述べるが、変更はしない。可能なら、保存済みの最新の追跡結果(`data/` か DB と同じ場所の `trace-eval-*.json`)を**読み取りだけ**で別の正解で再採点した値も並べる(再実行はしない)。
+2. **正解の規則を先に文書化する**: `docs/EVALUATION.md` に、新しい質問セット用の規則を書く。「正解 = その質問に**直接答える記録**(複数可)。来歴の根拠は、質問が根拠を聞いている場合だけ含める」。
+3. **新しい質問10問(`HELDOUT`)**: シードの内容に基づき、既存10問と言い回し・対象を変えて書く(うち2問は記録が無い質問)。正解は `import_key` で書き、`labgraph.py eval --set heldout` で選べるようにする。**質問と正解は、LLM の回答を見る前に確定し、コミットする。** 採点処理は既存のものを共有する。
+4. GPU の確認を満たしたら、`qwen2.5:7b`(`ollama` プロファイル)で**既存10問と新10問**を実行し、モックの結果とあわせて表にする。`--trace` を付け、出力は `.gitignore` 済みの場所に置く。
+5. **この作業の間は `features/agent*.py` などの実装を変更しない。** 新しい質問での結果が悪くても、そのまま `docs/EVALUATION.md` に書く。最も悪かった3問は、質問・ツール呼び出しと引数・返った記録ID・回答を書き、原因の見立てを添える。
 
-### 確認
-1. `~/.local/bin/uv run pytest -q` と、モック評価(再現率は 100% か 88%。Q8 の揺れは既知)。
-2. Docker が使える場合: `docker compose --profile openrouter up -d` 後、`app` から中継へキーなしで POST して 401 が返ること、`app` から `https://openrouter.ai` へ直接は届かないことを確認し、`llm-egress` を止める。
-3. `qwen2.5:7b` が `models/ollama` にあり GPU の空きが 6000 MiB 以上なら、`docker compose build app` の後に `eval --trace` を1回実行し、31% と比べて `docs/EVALUATION.md` に書く。`docker compose cp` で `trace-eval-latest.json` を取り出し、終わったら `ollama` を止めてモックに戻す。条件を満たさなければ「未検証」と書く。
-4. OpenRouter での評価はキーが必要なので実行しない(利用者が行う)。手順を `docs/VERIFY.md` に書く。
+### 作業3(条件付き): クラウドモデルでの評価
+- 次を**すべて**満たすときだけ行う: 環境変数 `LLM_API_KEY` が設定されている(値は表示しない)/ `LLM_MODEL` が設定されている(利用者が選んだもの。自分で選ばない)/ 作業1のオプトインが実装済み。満たさなければ「未実行。利用者の設定が必要」と書き、必要な設定を列挙して飛ばす。
+- 無料枠は**1分20回・1日50回**。先に、ローカルの評価での `llm_calls` の合計から、実行する質問数に必要な LLM 呼び出し回数を見積もって示す。1日の上限に収まる範囲だけ行う(`--limit` を使う)。`LLM_MIN_INTERVAL=3.5`。まず `--limit 3`。
+- 送るのは架空のシードデータだけであることを確認してから、`docker compose --profile openrouter up -d --build llm-egress app` で起動する(環境変数はその場で渡す。`.env` に書かない)。
+- 終わったら `docker compose --profile openrouter stop llm-egress`、`app` を既定(モック)に戻し、`smoke.py` を実行する。
+
+### 作業4: 共有用の zip と文書の整理
+1. `deploy/make_share_zip.sh`: `git ls-files -z --cached --others --exclude-standard` で出したファイルだけを `../labgraph-share.zip` に入れる(`.env`、`models/`、`.venv/`、`data/`、`offline-package/` は入らない)。最後にサイズを表示し、100 MB を超えたら警告する。実行して結果を示す。
+2. `docs/EVALUATION.md` などに残る古い参照(`agent/orchestrate.py`、`deploy/trace_eval.py`、`tools/*.py`)に、「当時のファイル名。現在は `features/agent.py`、`labgraph.py eval --trace`、`labgraph.py <コマンド>`」と注記する。履歴の記述は消さない。
+3. `docs/EVALUATION.md` の10問の表を、コードの正解と**一致させるか、食い違いを明記する**(正解自体は変えない)。
+4. `docs/DECISIONS.md`、`docs/PROGRESS.md` を更新する。コミットの前に `git status --short` で、`.env`、`models/`、評価の出力ファイル(`trace-eval-*.json` など)、`labgraph-share.zip` が含まれないことを確認する。
 
 ### 完了したら
-pytest の実際の出力、評価の数値、`git log --oneline -3` を示し、`docs/PROGRESS.md` に追記して**停止**する。
+次を報告して**停止**する。
+- 作業1: 開始時点の `pytest` の結果、オプトインと表示の動作確認(どのコマンドで何が出たか)、追加したテスト
+- 作業2: Q7/Q8 の正解の調査結果、2つの質問セットの結果(モック / `qwen2.5:7b`)、悪かった3問の見立て
+- 作業3: 実行した/していない(理由)、見積もり
+- 作業4: 共有 zip のサイズ
+- 未検証の項目(ブラウザでの画面操作、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
+- **利用者に決めてほしいこと**: 既存10問の正解(Q7/Q8)をどうするか、使うクラウドモデル、別のローカルモデルや vLLM を試すか
 
 ## 1. 背景と目的
 
