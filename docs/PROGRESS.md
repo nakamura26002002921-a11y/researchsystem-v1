@@ -480,3 +480,19 @@
 
 ### 未解決・未検証
 - `deploy/eval_gpu.sh` の修正、GPU上の実LLM比較、appのsmoke、ブラウザ、ネットワーク切断起動、実MCPクライアント、クラウドモデルは未検証。
+
+## 2026-12-28 eval_gpu.sh の回復処理
+
+### やったこと
+- `deploy/eval_gpu.sh` を修正し、評価1問の失敗を記録して残りの条件・セットへ進み、最後に非0終了するようにした。
+- Ollamaの応答とモデル有無を分けて最大60秒待ち、appはコンテナ内の `127.0.0.1:8000` に最大60秒HTTP確認してから評価・smokeを実行するようにした。
+- 起動前に `jq` と作業ツリーを確認し、既存の結果ファイルを `trace-eval-old-*` へ退避するようにした。要約に `summary.errors` を追加し、結果が無い条件を失敗表示にした。
+- `tests/test_eval_gpu_script.py` に、一時ディレクトリと偽の `docker` / `nvidia-smi` / `jq` / `git` を使う実行テストを追加した。
+
+### 実行したコマンドと結果
+- `sh -n deploy/eval_gpu.sh` → 成功。
+- `~/.local/bin/uv run pytest -q tests/test_eval_gpu_script.py` → **5 passed**。
+- `~/.local/bin/uv run pytest -q` → **124 passed, 144 subtests passed in 138.15s**。
+
+### 未解決・未検証
+- GPU上の8条件×セットの実LLM評価、appのsmoke、ブラウザ、ネットワーク切断起動、実MCPクライアント、クラウドモデルは未検証。評価JSONはまだ無い。
