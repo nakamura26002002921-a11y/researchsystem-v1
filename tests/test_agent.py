@@ -7,6 +7,7 @@ import sys
 import unittest.mock as mock
 
 from features.agent import MAX_LLM_CALLS, orchestrate, run_command
+from features.agent_tools import CITE_HINT, RULES, agent_options, system_prompt
 from features.llm import MockLLM, assert_private_url, keywords
 from lib.config import load_workflows
 from tests.base import ROOT, SeededCase
@@ -106,6 +107,16 @@ class Agent(SeededCase):
             result = self.run_agent("suzuki", "explain_decision", "E2", llm)
         self.assertFalse(any(tool.get("prefetch") for tool in result["tools"]))
         self.assertNotIn('"role": "tool"', llm.requests[0])
+
+    def test_citation_hint_off_keeps_the_existing_system_prompt(self):
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_CITE_HINT": "off"}):
+            self.assertEqual(system_prompt("指示"), RULES + "\n指示")
+            self.assertEqual(agent_options()["cite_hint"], "off")
+
+    def test_citation_hint_on_adds_only_the_fixed_hint(self):
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_CITE_HINT": "on"}):
+            self.assertEqual(system_prompt("指示"), RULES + CITE_HINT + "\n指示")
+            self.assertEqual(agent_options()["cite_hint"], "on")
 
     def test_prefetch_adds_search_result_before_first_llm_call(self):
         llm = RecordingLLM([say("調べました")])

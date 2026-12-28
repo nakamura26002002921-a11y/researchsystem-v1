@@ -511,3 +511,24 @@
 
 ### 未解決・未検証
 - `smoke.py`、ブラウザ、ネットワークを切った起動、実MCPクライアント、クラウドモデルは未検証。次の実験の質問・正解・実装は未着手で、承認待ち。
+
+## 2026-12-28 FRESH2 引用指示実験の準備
+
+### やったこと
+- PROMPT_QWEN.md の更新を `c552690` にコミットした。
+- standard の失敗を standard2 の正解で見直した。Q3/Q7 は正解が1.00になり、Q5/Q8は0.00のまま。4問とも回答は2回で同じだった。
+- FRESH2(記録あり16問・記録なし4問)、引用指示、採用基準を実装前に `5bb5756` としてコミットした。
+- `LABGRAPH_AGENT_CITE_HINT=on` のときだけ固定引用指示を追加する `system_prompt()` と `agent_options()` を実装した。評価JSONに `agent_options` を追加し、Composeと `.env.example` に設定を追加した。既定値はオフ。
+- `deploy/eval_gpu.sh --compare cite` と `fresh2` を追加した。cite条件は事前実行オフで固定し、結果ファイル名を `trace-eval-cite-<条件>-<セット>.json` とした。既存結果は移動・上書きせず、smoke出力を `data/smoke-last.txt` に保存・表示する。
+- `tests/test_eval_gpu_script.py` にciteの環境変数・ファイル名・既存結果保護・smoke保存の実行テストを追加した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q`(作業0) → **124 passed, 144 subtests passed in 142.44s**。
+- standard2見直しスクリプト → Q3/Q7は1.00、Q5/Q8は0.00、全問で回答一致。
+- `sh -n deploy/eval_gpu.sh` → 成功。
+- `~/.local/bin/uv run pytest -q tests/test_agent.py tests/test_evaluate.py tests/test_compose.py tests/test_architecture.py` → **47 passed**。
+- `~/.local/bin/uv run pytest -q tests/test_eval_gpu_script.py` → **7 passed**。
+- `~/.local/bin/uv run pytest -q`(最終) → **130 passed, 144 subtests passed in 144.97s**。
+
+### 未解決・未検証
+- 実LLMのFRESH2 citeオン/オフ比較、`smoke.py`、ブラウザ、ネットワークを切った起動、実MCPクライアント、クラウドモデルは未検証。次は利用者のGPUシェルで評価を実行する。

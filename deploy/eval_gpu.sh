@@ -5,12 +5,14 @@ repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_dir"
 sets="standard standard2 heldout fresh"
 prefetches="off on"
+compare="prefetch"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --sets) sets=$2; shift 2 ;;
     --prefetch) prefetches=$2; shift 2 ;;
-    *) echo "使い方: sh deploy/eval_gpu.sh [--sets 'standard heldout'] [--prefetch 'off on']" >&2; exit 2 ;;
+    --compare) compare=$2; shift 2 ;;
+    *) echo "使い方: sh deploy/eval_gpu.sh [--compare prefetch|cite] [--sets 'standard heldout']" >&2; exit 2 ;;
   esac
 done
 
@@ -22,6 +24,30 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "未コミットの変更があるため、何も起動せず終了します" >&2
   exit 1
 fi
+
+case "$compare" in
+  prefetch) conditions=$prefetches; result_prefix="trace-eval" ;;
+  cite) conditions="off on"; result_prefix="trace-eval-cite" ;;
+  *) echo "比較条件が不正です: $compare" >&2; exit 2 ;;
+esac
+
+result_file() {
+  echo "${result_prefix}-$1-$2.json"
+}
+
+check_results() {
+  for condition in $conditions; do
+    for question_set in $sets; do
+      file=$(result_file "$condition" "$question_set")
+      if [ -e "$file" ]; then
+        echo "既存の評価結果があるため、上書きせず終了します: $file" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+check_results
 
 free_mib=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | awk 'NR == 1 {print $1}')
 case "$free_mib" in
@@ -38,34 +64,18 @@ if [ -n "$(printf '%s' "$compute_apps" | tr -d '[:space:]')" ]; then
   exit 1
 fi
 
-for prefetch in $prefetches; do
-  case "$prefetch" in
+for condition in $conditions; do
+  case "$condition" in
     on|off) ;;
-    *) echo "事前実行条件が不正です: $prefetch" >&2; exit 2 ;;
+    *) echo "評価条件が不正です: $condition" >&2; exit 2 ;;
   esac
   for question_set in $sets; do
     case "$question_set" in
-      standard|standard2|heldout|fresh) ;;
+      standard|standard2|heldout|fresh|fresh2) ;;
       *) echo "評価セットが不正です: $question_set" >&2; exit 2 ;;
     esac
   done
 done
-
-archive_results() {
-  for prefetch in $prefetches; do
-    for question_set in $sets; do
-      file="trace-eval-${prefetch}-${question_set}.json"
-      [ -f "$file" ] || continue
-      archive="trace-eval-old-${prefetch}-${question_set}.json"
-      suffix=0
-      while [ -e "$archive" ]; do
-        suffix=$((suffix + 1))
-        archive="trace-eval-old-${prefetch}-${question_set}-${suffix}.json"
-      done
-      mv "$file" "$archive"
-    done
-  done
-}
 
 wait_for_ollama() {
   attempts=0
@@ -107,7 +117,11 @@ cleanup() {
   if ! wait_for_app; then
     code=1
   fi
-  docker compose exec -T app python deploy/smoke.py || code=1
+  mkdir -p data || code=1
+  if ! docker compose exec -T app python deploy/smoke.py >data/smoke-last.txt 2>&1; then
+    code=1
+  fi
+  cat data/smoke-last.txt
   exit "$code"
 }
 
@@ -115,28 +129,27 @@ print_summary() {
   echo '評価結果まとめ'
   printf '%-10s %-10s %-8s %-8s %-8s %-8s %-8s %-8s\n' \
     条件 セット 再現率 誤引用 記録なし 自力tool 平均秒 エラー
-  for prefetch in $prefetches; do
+  for condition in $conditions; do
     for question_set in $sets; do
-      file="trace-eval-${prefetch}-${question_set}.json"
+      file=$(result_file "$condition" "$question_set")
       if [ ! -f "$file" ]; then
-        printf '%-10s %-10s %-8s\n' "$prefetch" "$question_set" '失敗(結果なし)'
+        printf '%-10s %-10s %-8s\n' "$condition" "$question_set" '失敗(結果なし)'
         failed=1
         continue
       fi
-      if ! jq -r --arg condition "$prefetch" --arg set "$question_set" \
+      if ! jq -r --arg condition "$condition" --arg set "$question_set" \
         '[$condition, $set, (.summary.recall_mean|tostring),
           (.summary.wrong_citation_count|tostring), (.summary.no_record_ok|tostring),
           (.summary.tool_call_question_count|tostring),
           (.summary.response_seconds_mean|tostring), (.summary.errors|tostring)] | @tsv' \
         "$file"; then
-        printf '%-10s %-10s %-8s\n' "$prefetch" "$question_set" '失敗(JSON読込)'
+        printf '%-10s %-10s %-8s\n' "$condition" "$question_set" '失敗(JSON読込)'
         failed=1
       fi
     done
   done
 }
 
-archive_results
 commit_id=$(git rev-parse --short HEAD)
 failed=0
 trap 'cleanup $?' EXIT
@@ -145,20 +158,28 @@ trap 'exit 130' INT TERM
 docker compose --profile ollama up -d ollama
 wait_for_ollama
 
-for prefetch in $prefetches; do
+for condition in $conditions; do
   for question_set in $sets; do
-    LLM_MODE=openai LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen2.5:7b \
-    LABGRAPH_AGENT_PREFETCH="$prefetch" docker compose --profile ollama up -d --build app
+    if [ "$compare" = "cite" ]; then
+      LLM_MODE=openai LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen2.5:7b \
+      LABGRAPH_AGENT_CITE_HINT="$condition" LABGRAPH_AGENT_PREFETCH=off \
+      docker compose --profile ollama up -d --build app
+    else
+      LLM_MODE=openai LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen2.5:7b \
+      LABGRAPH_AGENT_CITE_HINT=off LABGRAPH_AGENT_PREFETCH="$condition" \
+      docker compose --profile ollama up -d --build app
+    fi
     wait_for_app
-    output="/app/data/trace-eval-${prefetch}-${question_set}.json"
+    output="/app/data/${result_prefix}-${condition}-${question_set}.json"
     if docker compose exec -T app python labgraph.py eval --user suzuki --set "$question_set" \
       --trace --commit "$commit_id" --out "$output"; then
-      if ! docker compose cp "app:$output" "./trace-eval-${prefetch}-${question_set}.json"; then
-        echo "結果の回収に失敗しました: $prefetch / $question_set" >&2
+      file=$(result_file "$condition" "$question_set")
+      if ! docker compose cp "app:$output" "./$file"; then
+        echo "結果の回収に失敗しました: $condition / $question_set" >&2
         failed=1
       fi
     else
-      echo "評価に失敗しました。次の条件へ進みます: $prefetch / $question_set" >&2
+      echo "評価に失敗しました。次の条件へ進みます: $condition / $question_set" >&2
       failed=1
     fi
   done

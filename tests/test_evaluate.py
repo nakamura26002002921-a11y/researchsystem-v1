@@ -13,10 +13,10 @@ from tests.base import ROOT, SeededCase
 
 class EvaluationCase(SeededCase):
     def test_new_question_sets_resolve_all_keys(self):
-        from features.evaluate import FRESH, HELDOUT, STANDARD2, key_to_id
+        from features.evaluate import FRESH, FRESH2, HELDOUT, STANDARD2, key_to_id
 
         mapping = key_to_id(Path(self.db))
-        for question_set in (STANDARD2, HELDOUT, FRESH):
+        for question_set in (STANDARD2, HELDOUT, FRESH, FRESH2):
             for question in question_set:
                 for key in question["expect"]:
                     self.assertIn(key, mapping)
@@ -39,7 +39,8 @@ class EvaluationCase(SeededCase):
                 self.assertIn(key, mapping)
         environment = os.environ.copy()
         environment["LABGRAPH_DB"] = self.db
-        environment["LLM_MODE"] = "mock"
+        environment.update({"LLM_MODE": "mock", "LABGRAPH_AGENT_CITE_HINT": "off",
+                            "LABGRAPH_AGENT_PREFETCH": "off"})
         output_path = Path(self._tmp.name) / "evaluation.json"
         result = subprocess.run(
             [sys.executable, str(ROOT / "labgraph.py"), "eval", "--user", "suzuki", "--db", self.db, "--out", str(output_path)],
@@ -51,6 +52,7 @@ class EvaluationCase(SeededCase):
         report = json.loads(output_path.read_text(encoding="utf-8"))
         assert len(report["questions"]) == 10
         assert report["summary"]["errors"] == 0
+        assert report["agent_options"] == {"cite_hint": "off", "prefetch": "off"}
         assert "answer" not in report["questions"][0]
         assert "モックの数値は LLM の性能ではなく" in report["mock_notice"]
 
@@ -121,3 +123,17 @@ class EvaluationCase(SeededCase):
         report = json.loads(output_path.read_text(encoding="utf-8"))
         self.assertEqual(report["question_set"], "heldout")
         self.assertEqual(report["questions"][0]["question"], "E1の初回シミュレーションで判明した課題は?")
+
+    def test_fresh2_set_is_selectable(self):
+        environment = os.environ.copy()
+        environment.update({"LABGRAPH_DB": self.db, "LLM_MODE": "mock"})
+        output_path = Path(self._tmp.name) / "fresh2.json"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", "--set", "fresh2", "--limit", "1",
+             "--user", "suzuki", "--db", self.db, "--out", str(output_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["question_set"], "fresh2")
+        self.assertEqual(report["question_count"], 1)

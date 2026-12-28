@@ -72,7 +72,7 @@ esac
     _write_executable(
         bin_dir / "docker",
         f"""#!/bin/sh
-printf '%s\\n' \"$*\" >> \"{log}\"
+printf 'CITE=%s PREFETCH=%s %s\\n' \"$LABGRAPH_AGENT_CITE_HINT\" \"$LABGRAPH_AGENT_PREFETCH\" \"$*\" >> \"{log}\"
 if [ \"$1\" != \"compose\" ]; then exit 0; fi
 shift
 if [ \"$1\" = \"exec\" ] && [ \"$3\" = \"ollama\" ]; then
@@ -106,11 +106,11 @@ exit 0
     return bin_dir, log
 
 
-def _run_script(script: Path, bin_dir: Path, tmp_path: Path) -> subprocess.CompletedProcess:
+def _run_script(script: Path, bin_dir: Path, tmp_path: Path, args=None) -> subprocess.CompletedProcess:
     environment = os.environ.copy()
     environment["PATH"] = f"{bin_dir}:{environment['PATH']}"
     return subprocess.run(
-        ["sh", str(script)], cwd=tmp_path, env=environment,
+        ["sh", str(script), *(args or [])], cwd=tmp_path, env=environment,
         text=True, capture_output=True, check=False,
     )
 
@@ -118,7 +118,6 @@ def _run_script(script: Path, bin_dir: Path, tmp_path: Path) -> subprocess.Compl
 def test_gpu_script_runs_all_conditions_and_cleans_up_after_eval_error(tmp_path):
     script = _script_copy(tmp_path)
     bin_dir, log = _fake_tools(tmp_path, fail_first_eval=True)
-    (tmp_path / "trace-eval-off-standard.json").write_text("old", encoding="utf-8")
 
     result = _run_script(script, bin_dir, tmp_path)
 
@@ -127,8 +126,35 @@ def test_gpu_script_runs_all_conditions_and_cleans_up_after_eval_error(tmp_path)
     assert sum("python labgraph.py eval" in command for command in commands) == 8
     assert any("stop ollama" in command for command in commands)
     assert any("python deploy/smoke.py" in command for command in commands)
-    assert (tmp_path / "trace-eval-old-off-standard.json").exists()
     assert "失敗(結果なし)" in result.stdout
+
+
+def test_gpu_script_does_not_overwrite_existing_result(tmp_path):
+    script = _script_copy(tmp_path)
+    bin_dir, log = _fake_tools(tmp_path)
+    result_file = tmp_path / "trace-eval-off-standard.json"
+    result_file.write_text("old", encoding="utf-8")
+
+    result = _run_script(script, bin_dir, tmp_path)
+
+    assert result.returncode != 0
+    assert result_file.read_text(encoding="utf-8") == "old"
+    assert not log.exists()
+
+
+def test_gpu_script_cite_compare_passes_options_and_uses_cite_filename(tmp_path):
+    script = _script_copy(tmp_path)
+    bin_dir, log = _fake_tools(tmp_path)
+
+    result = _run_script(script, bin_dir, tmp_path, ["--compare", "cite", "--sets", "fresh2"])
+
+    commands = log.read_text(encoding="utf-8").splitlines()
+    assert result.returncode == 0
+    assert (tmp_path / "trace-eval-cite-off-fresh2.json").exists()
+    assert (tmp_path / "trace-eval-cite-on-fresh2.json").exists()
+    assert any("CITE=off PREFETCH=off" in command and "--build app" in command for command in commands)
+    assert any("CITE=on PREFETCH=off" in command and "--build app" in command for command in commands)
+    assert (tmp_path / "data/smoke-last.txt").exists()
 
 
 def test_gpu_script_waits_through_one_ollama_failure(tmp_path):

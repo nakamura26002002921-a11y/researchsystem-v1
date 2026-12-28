@@ -7,6 +7,10 @@ from pathlib import Path
 
 
 class ComposeConfigCase(unittest.TestCase):
+    def test_citation_hint_has_an_explicit_off_default(self):
+        compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("LABGRAPH_AGENT_CITE_HINT: ${LABGRAPH_AGENT_CITE_HINT:-off}", compose)
+
     def test_llm_profile_has_safe_defaults(self):
         compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
         llm = re.search(r"\n  llm:\n(.*?)(?=\n  [a-z]|\Z)", compose, re.S)

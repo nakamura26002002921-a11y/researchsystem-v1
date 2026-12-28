@@ -16,6 +16,7 @@ from pathlib import Path
 
 from features.agent import orchestrate, run_command
 from features.agent_format import collect_node_ids
+from features.agent_tools import agent_options
 from features.eval_questions import FRESH, FRESH2, HELDOUT, QUESTIONS, STANDARD2
 from features.eval_report import print_row, print_summary, save_report
 from features.llm import external_llm_error, make_llm
@@ -78,8 +79,9 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
     summary = summarize_scores([row["score"] for row in rows])
     print_summary(summary, questions)
 
-    header = {"timestamp": datetime.now(timezone.utc).isoformat(), "llm_mode": mode,
-              "llm_model": env("LLM_MODEL", "local-model"), "user": user, "workflow": workflow}
+    header = {"agent_options": agent_options(), "timestamp": datetime.now(timezone.utc).isoformat(),
+              "llm_mode": mode, "llm_model": env("LLM_MODEL", "local-model"),
+              "user": user, "workflow": workflow}
     header["question_set"] = question_set
     if trace:
         header["git_commit"] = commit

@@ -21,7 +21,7 @@ from typing import Callable
 from features.agent_evidence import enrich_search, resolve_trace
 from features.agent_format import NODE_ID, collect_node_ids, truncate
 from features.agent_prefetch import make_prefetch_call
-from features.agent_tools import RULES, TOOL_SPECS
+from features.agent_tools import TOOL_SPECS, system_prompt
 from features.commands import execute, is_error
 from features.llm import assistant_message, external_llm_error, keywords, make_llm
 from lib.config import env, load_workflows
@@ -81,7 +81,7 @@ def orchestrate(user, workflow, question, llm, call=run_command, history=None) -
     session = Session(user, call, workflow["tools"])
     restore_history(session, history)
     session.messages.append({"role": "user", "content": question})
-    answer = run_loop(session, llm, RULES + "\n" + workflow["instructions"],
+    answer = run_loop(session, llm, system_prompt(workflow["instructions"]),
                       bool(history and history.get("messages")))
     return build_result(session, answer)
 
