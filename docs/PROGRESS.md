@@ -467,3 +467,16 @@
 
 ### 未解決・未検証
 - FRESHの事前実行オン/オフによる実LLM比較と採用判断、GPU上の実行、appのsmoke、ブラウザ、ネットワーク切断起動、実MCPクライアント、クラウドモデルは未検証。
+
+## 2026-12-28 事前実行比較の開始確認と既知の弱点
+
+### やったこと
+- `PROMPT_QWEN.md` の未コミット差分だけをコミット `8c2a181` にした。
+- 作業ツリーと直近のコミットを確認し、リポジトリ直下の `trace-eval-off-*.json` / `trace-eval-on-*.json` は0個だった。
+- 指定された既知の弱点を `docs/EVALUATION.md` と `docs/DECISIONS.md` に実測前の固定記録として追記した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **120 passed, 144 subtests passed in 141.70s**。
+
+### 未解決・未検証
+- `deploy/eval_gpu.sh` の修正、GPU上の実LLM比較、appのsmoke、ブラウザ、ネットワーク切断起動、実MCPクライアント、クラウドモデルは未検証。
