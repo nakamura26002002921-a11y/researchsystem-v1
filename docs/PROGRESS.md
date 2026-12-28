@@ -613,3 +613,16 @@
 
 ### 未解決・未検証
 - 追加ワークフローとC1〜C3の受入テストは未着手。新規利用者のログインは管理者が `user-password` で設定してから確認する。
+
+## 2026-12-29 Phase 8 作業3: 分野非依存ワークフロー
+
+### やったこと
+- `config/workflows/next_step.yaml` を追加した。実験に限定せず、問い・仮説・資料・結果・議論・決定を確認して次の取り組みを提案する内容にした。
+- 既存の `explain_decision.yaml` と `plan_next_experiment.yaml` は変更していない。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_search_trace.py` → **19 passed in 7.13s** (作業2時点)。
+- `load_workflows()` の追加YAML読み込みを、後続の全テストで確認する。
+
+### 未解決・未検証
+- C1〜C3の受入テストと、3分野のWeb・AI表示は未着手。
