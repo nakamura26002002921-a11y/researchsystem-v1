@@ -7,63 +7,65 @@
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- Phase 0〜6、入口の一本化(`labgraph.py` / `features/` / `lib/` / `tests/test_architecture.py`)、Ollama(`qwen2.5:7b`)、根拠添付と回復処理(`features/agent_evidence.py`)、OpenRouter 用の中継(`llm-egress`、プロファイル `openrouter`)まで実装済み。`pytest` 106 件成功(前回の報告)。**作り直さない。**
-- 評価(`labgraph.py eval`、10問、`qwen2.5:7b`): 0% → 31% → **62%**(誤引用1、記録なし 2/2、ツール呼び出し 9/10)。`docs/EVALUATION.md` に「この10問は調整にも使ったためベンチマークではない」とある。
-- 外部LLM: `llm-egress` は `POST /api/v1/chat/completions` だけを `openrouter.ai` に中継し、TLS を検証し、ログを出さない。`app` は `internal` のまま。キーは `app` の `LLM_API_KEY` から `Authorization` として中継に渡る(**`app` のコンテナ環境にキーが載る**)。キー無しの中継は 401、`app` からの外部直通は遮断。**API キーを使う実モデル評価は未実行。**
-- **以下は Claude(レビュー担当)が実物のコードを読んで見つけた点。自分で確認してから対応する。決めつけない。**
-  1. **外部LLMを使うことに明示的なオプトインが無い。** `LLM_BASE_URL` を `http://llm-egress:8080/api/v1` にするだけで、`assert_private_url` は通る(中継はプライベートアドレス)。画面は `llm_mode` が `mock` のときだけバッジを出す(`web/static/app.js`、`features/web.py` の `/api/me`)ので、**外部のクラウドへ送信中であることが利用者に見えない**。`LABGRAPH_AGENT_MAX_SENSITIVITY=restricted` との組み合わせも止まらない。
-  2. **評価の正解の定義が、文書とコードで食い違う。** `docs/EVALUATION.md` の表は Q7=`tanaka:r5`、Q8=`suzuki:r2`。`features/eval_questions.py` は Q7=`suzuki:e2`+`sato:h2`、Q8=`sato:h1`。Q8 は「H1を反証した**結果**はどれ?」なのに、コードの正解は結果 r2 ではなく仮説 h1。どちらが意図かは不明。
-  3. 62% は、調整に使った**同じ10問**での値。未知の質問での性能は分からない(8問中1問が 12.5 ポイント)。
-  4. 文書に古い参照が残っている(`agent/orchestrate.py`、`deploy/trace_eval.py`、`tools/*.py`)。
-  5. `.env.example` の例のモデル `liquid/lfm-3-1.7b:free` は 1.7B と小さく、上限の比較には向かない(利用者の判断事項)。
+- Phase 0〜6、入口の一本化(`labgraph.py` / `features/` / `lib/` / `tests/test_architecture.py`)、Ollama(`qwen2.5:7b`)、根拠添付と回復処理、OpenRouter 用の中継とそのオプトイン(`LABGRAPH_ALLOW_EXTERNAL_LLM`)、保持評価(`--set heldout`)まで実装済み。`pytest` 113 件成功(前回の報告)。**作り直さない。**
+- 実 LLM(`qwen2.5:7b`、利用者のシェルで実行)の評価: `standard` 再現率 **62%**(誤引用1、記録なし 2/2)、`heldout` **75%**(誤引用2、記録なし 2/2)。保持評価のほうが低くない=調整のしすぎで数字が膨らんだ形跡は、今のところ無い。ただし n が小さい(記録あり8問×2セット。1問が 12.5 ポイント)。
+- `heldout` の主な失敗は Q2・Q3。**どちらもツールを呼ばずに回答**し、Q3 は存在しない ID を引用した(未確認の引用として検出はされた)。`standard` でも Q7・Q8 がツールを呼ばなかった。**「ツールを呼ばずに答える」が、現状の主な失敗の型。** 既存の「無検索回答への1回の検索促し」(`features/agent.py` の `run_loop`)では防げていない。
+- **このサーバーでは、あなたの実行環境から GPU と Docker が使えない場合がある**(前回、`nvidia-smi` が「ドライバに接続できない」になった。利用者のシェルでは正常)。GPU を使う評価は、**利用者が自分のシェルで実行する**。あなたは、そのためのスクリプトを書き、モックで確認し、実行を利用者に依頼する。
+- **前回の最後の状態に不整合がある(最初に確認して直す)**: 評価のとき、`app` を**一時的な初期パスワード**(`eval-sato` など)の環境変数で起動し直した。永続DBのパスワードは `.env` のもの(最初のシード時)なので一致せず、`deploy/smoke.py` のログイン系の項目が `NG` だった。DB は初期化されていない。`.env` の値で `app` を作り直せば直るはず。
 
 ### 制約
 - この章は以降の章より優先する。
-- **外部通信の例外(利用者が承認済み)**: `openrouter` profile を明示した場合だけ、中継経由で `openrouter.ai` に送ってよい。既定の起動では外部へ通信しない。`app` のネットワークは `internal` のまま。`assert_private_url` は変えない。送ってよいのは `seed/` の架空データだけ。
-- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・`docker compose config` の表示に出さない。** `.env` を開かない。キーの有無は `[ -n "$LLM_API_KEY" ]` のように、値を表示せずに確認する。キーを設定した状態で `docker compose config` を実行しない。
+- **外部通信の例外(利用者が承認済み)**: `openrouter` profile を明示した場合だけ、中継経由で外部に送ってよい(`LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` が必要)。今回の作業では**使わない**。
+- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・コマンドラインに出さない。** パスワードをコマンドラインや環境変数に直接書かない(`ps` で見える)。`.env` を開かない。
 - このサーバーは**共用**。GROMACS のコンテナ(`gmx-gpu`、`nifty_robinson` など)を止める・削除する・再起動しない。`docker rm`、`docker kill`、`docker system prune`、`docker volume rm`、`docker compose down -v` は使わない。操作してよいのは、このリポジトリの `docker compose` のサービスだけ。
-- GPU を使う前に、`nvidia-smi --query-gpu=memory.free --format=csv` が 6000 MiB 以上で、`nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv` に他の計算プロセスが無いことを確認する。満たさなければ GPU を使う作業は「未実行」と書く。終わったら `docker compose stop ollama`、`app` をモックに戻し、`deploy/smoke.py` が全項目 `OK` であることを確認する。
-- `git push`、`sudo`、ファイアウォールの変更、`0.0.0.0` への公開、ポートの変更はしない。権限判定、Host 検証、`internal` ネットワークは緩めない。`docker` が `permission denied` なら、docker の手順を実行せず、利用者に実行してほしいコマンドを列挙する。
-- **既存の評価の質問10問と正解は、この作業では変更しない**(変更の要否は利用者が決める)。評価のために `agent/` 側のコードを調整しない。
+- `git push`、`sudo`、ファイアウォールの変更、`0.0.0.0` への公開、ポートの変更はしない。権限判定、Host 検証、`internal` ネットワークは緩めない。DB を初期化・削除しない。
+- `docker` や GPU が使えない場合は、その手順を実行せず、利用者に実行してほしいコマンドを列挙して、できる部分だけ進める。確認できなかったものは「未検証」と書く。
 - コードの追加は `docs/ADDING_CODE.md` に従う。新しいファイルは `tests/test_architecture.py` の `LAYERS` に登録する。**1ファイル200行以内、1行120文字以内。** `tests/test_architecture.py` の条件は変えない。
-- 実行していない確認を「成功」と書かない。確認できなかったものは「未検証」と書く。
+- **評価の手順(重要)**: 結果を見たあとに質問や正解を変えると、数字が意味を失う。次の順序を守る。(1) 質問・正解・採用の基準を書いて**コミット** → (2) 実装 → (3) 評価(1回) → (4) 結果をそのまま記録。**評価の結果を見て、同じセットに合わせた調整をしない。**既存の `standard` と `heldout` の質問と正解は変えない。
 
-### 作業1: 外部LLMのオプトインと、利用者に見える表示
-1. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して、開始時点を報告する(失敗があれば、ここで止まる)。
-2. **外部LLMの判定**を1か所に作る(`features/llm.py` か、足せなければ新ファイル): `LLM_MODE=openai` で、`LLM_BASE_URL` のホストが `llm-egress` のとき「外部」とする。
-3. **オプトイン**: 外部のとき、環境変数 `LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` が無ければ、`features/web_startup.py`(Web の起動)と `ask`(CLI・Web・評価の共通入口。`features/agent.py` の `ask`)で拒否する。メッセージに、何を設定すればよいかと、**送られる内容(質問と、ツールが返した記録の本文)**を日本語で書く。`.env.example` にコメントで変数名を書く(**値は入れない**)。
-4. **組み合わせの拒否**: 外部のとき `LABGRAPH_AGENT_MAX_SENSITIVITY=restricted` なら拒否する。
-5. **見える表示**: `/api/me` に外部かどうかを返し(`llm_mode` の意味は変えない)、画面の上部に「外部LLM(架空データ専用)」のバッジを出す(既存の「モックモード」バッジと同じ仕組み。画面は `textContent`)。起動時にも警告を stderr に出す。
-6. `docs/SECURITY.md` と `README.md` に、次を書く: 外部LLMの経路は例外であること、送られる内容、**API キーが `app` のコンテナ環境にある**こと(`docker inspect` で読める)、実データ・非公開の研究データでは使わないこと、無料モデルの入力・出力は保存・学習に使われ得ること。
-7. テスト(ネットワーク不要): 外部の判定、オプトイン無しの拒否、`restricted` との組み合わせの拒否、`/api/me` の表示用の値、通常(mock / ローカルの `llm`・`ollama`)では何も変わらないこと。
+### 作業1: 状態の確認と修復
+1. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
+2. `git ls-files | grep -E 'trace-eval|labgraph-share|\.env$'` を実行する。**何も出ないのが正しい**。出たら、追跡から外す(`git rm --cached`)。
+3. `docker compose up -d app`(環境変数を付けずに、`.env` の値で `app` を作り直す)のあと、`docker compose exec -T app python deploy/smoke.py` が全項目 `OK` になることを確認する。docker が使えなければ、この2コマンドを利用者に依頼する。**パスワードを自分で指定して実行しない。**
 
-### 作業2: 評価の見直し(**既存の10問と正解は変えない**)
-1. **正解の食い違いの調査(読み取りだけ)**: Q7 と Q8 について、`docs/EVALUATION.md` の表と `features/eval_questions.py` の正解を並べ、`seed/` の該当記録(r5、r2、h1、h2、e2)の `links` から、それぞれの正解候補が何を意味するか(質問に直接答える記録か、来歴の根拠か)を書く。**どちらが自然かの見立て**を述べるが、変更はしない。可能なら、保存済みの最新の追跡結果(`data/` か DB と同じ場所の `trace-eval-*.json`)を**読み取りだけ**で別の正解で再採点した値も並べる(再実行はしない)。
-2. **正解の規則を先に文書化する**: `docs/EVALUATION.md` に、新しい質問セット用の規則を書く。「正解 = その質問に**直接答える記録**(複数可)。来歴の根拠は、質問が根拠を聞いている場合だけ含める」。
-3. **新しい質問10問(`HELDOUT`)**: シードの内容に基づき、既存10問と言い回し・対象を変えて書く(うち2問は記録が無い質問)。正解は `import_key` で書き、`labgraph.py eval --set heldout` で選べるようにする。**質問と正解は、LLM の回答を見る前に確定し、コミットする。** 採点処理は既存のものを共有する。
-4. GPU の確認を満たしたら、`qwen2.5:7b`(`ollama` プロファイル)で**既存10問と新10問**を実行し、モックの結果とあわせて表にする。`--trace` を付け、出力は `.gitignore` 済みの場所に置く。
-5. **この作業の間は `features/agent*.py` などの実装を変更しない。** 新しい質問での結果が悪くても、そのまま `docs/EVALUATION.md` に書く。最も悪かった3問は、質問・ツール呼び出しと引数・返った記録ID・回答を書き、原因の見立てを添える。
+### 作業2: 評価の質問と採用の基準を先に確定してコミット
+1. `docs/EVALUATION.md` に、次を**実装より先に**書く。
+   - **正解の規則**(`heldout` と同じ): 正解 = その質問に**直接答える記録**(複数可)。来歴の根拠は、質問が根拠を聞いているときだけ含める。
+   - **`fresh`**: 新しい10問(うち2問は記録なし)。`standard`・`heldout` で正解にも質問にも使っていない記録を中心に、`seed/` から作る(使っていない記録を先に一覧にする)。言い回しも変える。
+   - **`standard2`**: `standard` と**同じ10問**で、正解だけを上の規則で付け直したもの。**各問について、規則に照らして正解を決めた理由を1行ずつ**書く(Q7: R5 に直接答える記録、Q8: 「結果」を聞いている、を特に確認する)。`standard` の正解は変更しない。
+   - **比較の設計**: 「検索の事前実行」(作業3)を **オフ / オン** の2条件で、`standard`、`standard2`、`heldout`、`fresh` を実行する。**採用の基準(結果を見る前に固定)**: `fresh` で、オンの再現率がオフより **0.15 以上高く**、かつ誤引用がオフより多くなく、記録なしが 2/2 のままなら採用する。それ以外は採用しない(既定はオフのまま)。`fresh` の結果だけで決める(他のセットは参考)。n が小さいので、差が 0.15 未満は誤差の範囲と書く。
+2. `features/eval_questions.py` に `STANDARD2` と `FRESH` を追加し、`labgraph.py eval --set` の選択肢に加える(上限の200行を超えるなら、新ファイルに分ける)。採点処理は共有する。
+3. 質問・正解・採用の基準だけを、**1つのコミット**にする(実装は含めない)。コミット番号を報告に書く。
 
-### 作業3(条件付き): クラウドモデルでの評価
-- 次を**すべて**満たすときだけ行う: 環境変数 `LLM_API_KEY` が設定されている(値は表示しない)/ `LLM_MODEL` が設定されている(利用者が選んだもの。自分で選ばない)/ 作業1のオプトインが実装済み。満たさなければ「未実行。利用者の設定が必要」と書き、必要な設定を列挙して飛ばす。
-- 無料枠は**1分20回・1日50回**。先に、ローカルの評価での `llm_calls` の合計から、実行する質問数に必要な LLM 呼び出し回数を見積もって示す。1日の上限に収まる範囲だけ行う(`--limit` を使う)。`LLM_MIN_INTERVAL=3.5`。まず `--limit 3`。
-- 送るのは架空のシードデータだけであることを確認してから、`docker compose --profile openrouter up -d --build llm-egress app` で起動する(環境変数はその場で渡す。`.env` に書かない)。
-- 終わったら `docker compose --profile openrouter stop llm-egress`、`app` を既定(モック)に戻し、`smoke.py` を実行する。
+### 作業3: 検索の事前実行(オフ/オン。**既定はオフ**)
+- 目的: モデルがツールを呼ばなくても、最初の検索の結果が会話に入っているようにする。小さなモデルの「ツールを呼ばずに答える」を減らす。
+- 実装: 環境変数 `LABGRAPH_AGENT_PREFETCH=on` のときだけ、`run_loop` の最初の LLM 呼び出しの前に、`search_nodes`(キーワードは質問から作る。`features/llm.py` の `keywords` を使うか、同等のものを共有する)を**`execute()`(channel=agent)経由で**実行し、「assistant のツール呼び出し + ツール結果」として会話に入れる。権限の経路・`log_llm_send` の監査・本文の切り詰め・`data_not_instructions` の包みは、通常のツール呼び出しと同じにする(`run_tool` を再利用する)。履歴を引き継ぐ2回目以降の質問では、事前実行しない。ツールが使えないワークフローでは何もしない。
+- **指標を水増ししない**: `tools` の記録に事前実行の印(`"prefetch": true`)を付け、評価の集計の「ツールを呼んだ質問数」は**モデルが自分で呼んだものだけ**を数える。事前実行の有無を、評価の結果 JSON にも残す。
+- 既存の「無検索回答への検索促し」は残す。
+- テスト(モックで): オフのとき従来と同じ会話になる、オンのとき最初のメッセージに検索結果が入る、権限外の記録(CANARY)が入らない、事前実行の印が付き集計に数えられない、履歴ありでは実行しない。
+- `docs/SECURITY.md` に、事前実行も権限の経路を通ることを1行書く。
 
-### 作業4: 共有用の zip と文書の整理
-1. `deploy/make_share_zip.sh`: `git ls-files -z --cached --others --exclude-standard` で出したファイルだけを `../labgraph-share.zip` に入れる(`.env`、`models/`、`.venv/`、`data/`、`offline-package/` は入らない)。最後にサイズを表示し、100 MB を超えたら警告する。実行して結果を示す。
-2. `docs/EVALUATION.md` などに残る古い参照(`agent/orchestrate.py`、`deploy/trace_eval.py`、`tools/*.py`)に、「当時のファイル名。現在は `features/agent.py`、`labgraph.py eval --trace`、`labgraph.py <コマンド>`」と注記する。履歴の記述は消さない。
-3. `docs/EVALUATION.md` の10問の表を、コードの正解と**一致させるか、食い違いを明記する**(正解自体は変えない)。
-4. `docs/DECISIONS.md`、`docs/PROGRESS.md` を更新する。コミットの前に `git status --short` で、`.env`、`models/`、評価の出力ファイル(`trace-eval-*.json` など)、`labgraph-share.zip` が含まれないことを確認する。
+### 作業4: GPU 評価のスクリプト(利用者が実行する)
+`deploy/eval_gpu.sh` を作る。手作業のミス(前回の一時パスワードの件)を防ぐためのもの。
+- 引数: 評価するセット(既定 `standard standard2 heldout fresh`)、事前実行の条件(既定 `off on`)。
+- 実行前の確認: `nvidia-smi --query-gpu=memory.free` が 6000 MiB 以上、`--query-compute-apps` に他の計算プロセスが無いこと。満たさなければ、何も起動せずに理由を表示して終了する。
+- `docker compose --profile ollama up -d ollama` → モデル(`qwen2.5:7b`)があることを確認 → `LLM_MODE=openai LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen2.5:7b LABGRAPH_AGENT_PREFETCH=<on|off> docker compose --profile ollama up -d --build app`。**パスワードの環境変数は一切指定しない**(`.env` の値を使う)。
+- 条件×セットごとに `docker compose exec -T app python labgraph.py eval --user suzuki --set <セット> --trace --commit <git rev-parse --short HEAD> --out /app/data/trace-eval-<条件>-<セット>.json`、`docker compose cp` でホストへ(`trace-eval*.json` は `.gitignore` 済み)。
+- **`trap` で、成功・失敗・中断のどれでも**: `docker compose stop ollama`、`app` を既定の環境(モック、事前実行オフ)に戻す(`docker compose up -d app`)、`smoke.py` を実行して結果を表示する。`docker compose down` や `-v` は使わない。
+- 最後に、条件×セットの要約(再現率、誤引用、記録なし、モデルが自分でツールを呼んだ質問数、平均秒)を1つの表で表示する。
+- テスト: スクリプトの静的な確認(`sh -n`、`trap` がある、`down` と `-v` を含まない、パスワードの環境変数名を含まない、GPU の確認がある)。**実行はあなたの環境ではできない**ので、「未実行」と書く。
+
+### 作業5: 記録と、利用者への依頼
+- モックで、`standard`・`standard2`・`heldout`・`fresh` が採点まで通ることを確認する(モックの値は LLM の性能ではなく、採点処理の確認値と書く)。
+- `docs/EVALUATION.md`、`docs/DECISIONS.md`(事前実行を既定オフで入れた理由と採用の基準)、`docs/PROGRESS.md` を更新する。コミットの前に `git status --short` で `.env`、評価の出力ファイル、zip が含まれないことを確認する。
+- 最後に、**利用者が自分のシェルで実行するコマンド**を、そのまま貼れる形で示す(`cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh`)。
 
 ### 完了したら
 次を報告して**停止**する。
-- 作業1: 開始時点の `pytest` の結果、オプトインと表示の動作確認(どのコマンドで何が出たか)、追加したテスト
-- 作業2: Q7/Q8 の正解の調査結果、2つの質問セットの結果(モック / `qwen2.5:7b`)、悪かった3問の見立て
-- 作業3: 実行した/していない(理由)、見積もり
-- 作業4: 共有 zip のサイズ
-- 未検証の項目(ブラウザでの画面操作、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
-- **利用者に決めてほしいこと**: 既存10問の正解(Q7/Q8)をどうするか、使うクラウドモデル、別のローカルモデルや vLLM を試すか
+- 作業1: `pytest` の結果、追跡されていたファイルの有無、`app` の修復と `smoke.py` の結果(できなかった場合は利用者への依頼)
+- 作業2: 質問・正解・採用の基準のコミット番号、`standard2` の各問の理由
+- 作業3〜4: 実装の要約、追加したテスト、`pytest` の結果
+- 利用者への依頼コマンド、未検証の項目(GPU での実評価、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
 
 ## 1. 背景と目的
 
