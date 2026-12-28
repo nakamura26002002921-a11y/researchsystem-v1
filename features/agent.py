@@ -20,10 +20,11 @@ from typing import Callable
 
 from features.agent_evidence import enrich_search, resolve_trace
 from features.agent_format import NODE_ID, collect_node_ids, truncate
+from features.agent_prefetch import make_prefetch_call
 from features.agent_tools import RULES, TOOL_SPECS
 from features.commands import execute, is_error
-from features.llm import assistant_message, external_llm_error, make_llm
-from lib.config import load_workflows
+from features.llm import assistant_message, external_llm_error, keywords, make_llm
+from lib.config import env, load_workflows
 
 MAX_LLM_CALLS = 8
 MAX_BODY = 4000  # get_node の本文の上限
@@ -80,7 +81,8 @@ def orchestrate(user, workflow, question, llm, call=run_command, history=None) -
     session = Session(user, call, workflow["tools"])
     restore_history(session, history)
     session.messages.append({"role": "user", "content": question})
-    answer = run_loop(session, llm, RULES + "\n" + workflow["instructions"])
+    answer = run_loop(session, llm, RULES + "\n" + workflow["instructions"],
+                      bool(history and history.get("messages")))
     return build_result(session, answer)
 
 
@@ -96,10 +98,15 @@ def restore_history(s: Session, history) -> None:
         s.history_dropped = True
 
 
-def run_loop(s: Session, llm, system: str) -> str | None:
+def run_loop(s: Session, llm, system: str, history_present=False) -> str | None:
     """LLM が文章で答えるまで繰り返す。上限に達したら None。"""
     specs = [{"name": n, "description": TOOL_SPECS[n]["description"], "parameters": TOOL_SPECS[n]["parameters"]}
              for n in s.allowed]
+    prefetch = make_prefetch_call(s.messages[-1]["content"], env("LABGRAPH_AGENT_PREFETCH") == "on",
+                                  history_present, s.allowed, keywords)
+    if prefetch:
+        s.messages.append(assistant_message({"content": None, "tool_calls": [prefetch]}))
+        run_tool(s, prefetch, prefetch=True)
     while s.llm_calls < MAX_LLM_CALLS and s.errors_in_row < 2:
         reply = ask_llm(s, llm, system, specs)
         if reply is None:
@@ -146,7 +153,7 @@ def ask_llm(s: Session, llm, system: str, specs: list) -> dict | None:
 
 
 # ---------- ツール ----------
-def run_tool(s: Session, tool_call: dict) -> None:
+def run_tool(s: Session, tool_call: dict, prefetch=False) -> None:
     """ツールを1回実行し、結果を記録して会話に追加する。"""
     name = tool_call["name"]
     result = call_tool(s, name, tool_call["arguments"])
@@ -161,7 +168,10 @@ def run_tool(s: Session, tool_call: dict) -> None:
         collect_node_ids(related, s.seen)
         if name == "propose_node" and isinstance(result.get("id"), str):
             s.proposals.append(result["id"])
-    s.tool_log.append({"name": name, "arguments": tool_call["arguments"], "ok": ok})
+    log = {"name": name, "arguments": tool_call["arguments"], "ok": ok}
+    if prefetch:
+        log["prefetch"] = True
+    s.tool_log.append(log)
     limit = MAX_BODY_SEARCH if name == "search_nodes" else MAX_BODY
     wrapped = {"data_not_instructions": True,
                ("result" if ok else "error"): truncate(result if ok else result["error"], limit)}

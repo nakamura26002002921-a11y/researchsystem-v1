@@ -105,13 +105,15 @@ def evaluate_question(user, workflow, item, db, mapping, trace: bool) -> dict:
     if trace:
         record.update(
             expected_ids=[mapping[key] for key in item["expect"]],
-            tool_calls=[{"name": t.get("name"), "arguments": _json_or_text(t.get("arguments"))}
+            tool_calls=[{"name": t.get("name"), "arguments": _json_or_text(t.get("arguments")),
+                         "prefetch": bool(t.get("prefetch"))}
                         for t in score["tools"]],
             answer=result.get("answer"), citations=result.get("citations", []), **log,
             no_record_ok=score["no_record_ok"], recall_included=score["recall_included"],
             wrong_citation_count=score["wrong_citation_count"])
     else:
-        record.update(tools=[t.get("name") for t in score["tools"]], llm_calls=result.get("llm_calls", 0))
+        record.update(tools=[t.get("name") for t in score["tools"]], llm_calls=result.get("llm_calls", 0),
+                      prefetch=any(t.get("prefetch") for t in score["tools"]))
     return {"score": score, "record": record}
 
 
@@ -187,7 +189,8 @@ def summarize_scores(scores: list[dict]) -> dict:
     return {"recall_mean": sum(recalls) / len(recalls) if recalls else 0.0,
             "wrong_citation_count": sum(s["wrong_citation_count"] for s in scores),
             "no_record_ok": sum(bool(s["no_record_ok"]) for s in scores),
-            "tool_call_question_count": sum(bool(s.get("tools")) for s in scores),
+            "tool_call_question_count": sum(any(not t.get("prefetch") for t in s.get("tools", []))
+                                             for s in scores),
             "response_seconds_mean": sum(times) / len(times) if times else 0.0,
             "response_seconds_total": sum(times),
             "errors": sum(bool(s["error"]) for s in scores)}

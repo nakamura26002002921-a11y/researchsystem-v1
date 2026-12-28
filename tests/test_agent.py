@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import unittest.mock as mock
 
 from features.agent import MAX_LLM_CALLS, orchestrate, run_command
 from features.llm import MockLLM, assert_private_url, keywords
@@ -98,6 +99,38 @@ class Agent(SeededCase):
         result = self.run_agent("suzuki", "explain_decision", "E2", llm)
         self.assertIn("先に search_nodes で調べてください", llm.requests[1])
         self.assertEqual([tool["name"] for tool in result["tools"]], ["search_nodes"])
+
+    def test_prefetch_off_keeps_the_existing_first_request(self):
+        llm = RecordingLLM([say("終わり"), say("終わり")])
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_PREFETCH": "off"}):
+            result = self.run_agent("suzuki", "explain_decision", "E2", llm)
+        self.assertFalse(any(tool.get("prefetch") for tool in result["tools"]))
+        self.assertNotIn('"role": "tool"', llm.requests[0])
+
+    def test_prefetch_adds_search_result_before_first_llm_call(self):
+        llm = RecordingLLM([say("調べました")])
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_PREFETCH": "on"}):
+            result = self.run_agent("suzuki", "explain_decision", "E2", llm)
+        request = json.loads(llm.requests[0])
+        self.assertTrue(any(message["role"] == "tool" for message in request))
+        self.assertTrue(result["tools"][0]["prefetch"])
+        self.assertEqual(result["tools"][0]["name"], "search_nodes")
+
+    def test_prefetch_cannot_send_canary(self):
+        llm = RecordingLLM([say("終わり")])
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_PREFETCH": "on"}):
+            self.run_agent("tanaka", "explain_decision", "CANARY", llm)
+        for request in llm.requests:
+            for canary in CANARIES:
+                self.assertNotIn(canary, request)
+
+    def test_prefetch_is_not_run_for_existing_history(self):
+        previous = self.run_agent("suzuki", "explain_decision", "E2")
+        llm = RecordingLLM([say("続き"), say("続き")])
+        with mock.patch.dict(os.environ, {"LABGRAPH_AGENT_PREFETCH": "on"}):
+            result = self.run_agent("suzuki", "explain_decision", "続きの説明", llm,
+                                    history=previous["history"])
+        self.assertFalse(any(tool.get("prefetch") for tool in result["tools"]))
 
     def test_agent_channel_cap_hides_restricted_even_from_owner(self):
         llm = RecordingLLM([call("search_nodes", q="CANARY"), say("終わり")])  # 検索語に全文字列を含めない

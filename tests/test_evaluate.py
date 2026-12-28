@@ -12,6 +12,23 @@ from tests.base import ROOT, SeededCase
 
 
 class EvaluationCase(SeededCase):
+    def test_new_question_sets_resolve_all_keys(self):
+        from features.evaluate import FRESH, HELDOUT, STANDARD2, key_to_id
+
+        mapping = key_to_id(Path(self.db))
+        for question_set in (STANDARD2, HELDOUT, FRESH):
+            for question in question_set:
+                for key in question["expect"]:
+                    self.assertIn(key, mapping)
+
+    def test_prefetch_is_not_counted_as_model_tool_call(self):
+        from features.evaluate import summarize_scores
+
+        score = {"recall": 1.0, "recall_included": True, "elapsed_seconds": 0.1,
+                 "wrong_citation_count": 0, "no_record_ok": False, "error": None,
+                 "tools": [{"name": "search_nodes", "prefetch": True}]}
+        self.assertEqual(summarize_scores([score])["tool_call_question_count"], 0)
+
     def test_mock_evaluation_resolves_all_keys_and_has_no_errors(self):
         sys.path.insert(0, str(ROOT))
         from features.evaluate import QUESTIONS, key_to_id

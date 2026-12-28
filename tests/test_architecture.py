@@ -17,7 +17,7 @@ LAYERS = [
     ["lib.nodes", "lib.graph"],
     ["lib.proposals"],
     ["lib.importer"],
-    ["features.commands", "features.llm", "features.agent_tools", "features.agent_evidence", "features.agent_format", "features.web_models",
+    ["features.commands", "features.llm", "features.agent_tools", "features.agent_evidence", "features.agent_format", "features.agent_prefetch", "features.web_models",
      "features.eval_questions", "features.eval_report", "features.seed"],
     ["features.agent", "features.mcp_server", "features.web_startup"],
     ["features.web", "features.evaluate"],
