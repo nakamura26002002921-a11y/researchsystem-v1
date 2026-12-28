@@ -48,6 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db")
     add("serve", run_serve, "Web サーバーを起動する")
     add("mcp", run_mcp, "MCP サーバーを起動する(利用者は LABGRAPH_MCP_USER)")
+    p = add("backup", run_backup, "管理者CLIでSQLiteをバックアップする")
+    p.add_argument("--user", required=True)
+    p.add_argument("--db")
+    p.add_argument("--out", required=True)
+    p = add("restore", run_restore, "バックアップを新しいDBへ復元する")
+    p.add_argument("--from", dest="source", required=True)
+    p.add_argument("--db", required=True)
     add_admin_commands(sub)
 
     p = add("ask", run_ask, "AI に質問する")
@@ -122,6 +129,16 @@ def run_mcp(args) -> int:
     from features import mcp_server
     mcp_server.main()
     return 0
+
+
+def run_backup(args) -> int:
+    from features import backup
+    return backup.main_backup(args.user, args.out, args.db)
+
+
+def run_restore(args) -> int:
+    from features import backup
+    return backup.main_restore(args.source, args.db)
 
 
 def run_admin(args) -> int:
