@@ -377,4 +377,20 @@
 - `nvidia-smi` → NVIDIA driver に接続できず、実LLM評価は **未検証**。
 
 ### 未解決・未検証
-- 今回の変更後の実LLM(Ollama)評価、Docker Compose のGPU実行は未検証。
+- この時点では実LLM(Ollama)評価は未検証だったが、後続の「実LLM trace 評価」で実施した。
+
+## 2026-12-28 実LLM trace 評価
+
+### やったこと
+- GPU の空き **7655 MiB**、計算プロセスなしを確認した。
+- 外部通信可能な一時 Ollama コンテナで `qwen2.5:7b`(4.7 GB)を `models/ollama` に取得し、取得後に一時コンテナを削除した。
+- Compose の Ollama profile で10問の trace 評価を実行し、`trace-eval-latest.json` を回収した。モデル未配置で404になった先行実行は評価に含めていない。
+- 評価後に Ollama を停止し、app を `LLM_MODE=mock` に戻した。GPU は **7655 MiB free** に戻った。
+
+### 実行したコマンドと結果
+- `docker compose exec ollama ollama list` → `qwen2.5:7b` / **4.7 GB**。
+- `docker compose exec app python labgraph.py eval --trace ...` → 記録あり8問の再現率 **31%**、誤引用 **0**、記録なし **2/2**、エラー **0**、平均 **4.15秒**、合計 **41.51秒**。
+- 質問別再現率 → `[1, 0, 0.5, 1, 0, 0, 0, 0]`。
+
+### 未解決・未検証
+- Q2/Q6 はモデルが題名をそのまま来歴ツールへ渡し、Q7/Q8 は検索ツールを呼ばなかった。追加調整は次の指示待ち。
