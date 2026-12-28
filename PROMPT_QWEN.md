@@ -7,78 +7,112 @@
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- 完了済み(**作り直さない**): Phase 0〜6、入口の一本化とトップダウンの検査、根拠添付と回復処理、Ollama(`qwen2.5:7b`)、OpenRouter 用の中継、評価セット `standard` / `heldout` / `standard2` / `fresh`(`6d0805d`)、検索の事前実行(`47414b4`、既定オフ)、`deploy/eval_gpu.sh`。
-- `pytest` は `a9bf3c2` の時点で 119 件成功・1 件スキップ。
-- 実 LLM の実測(事前実行を入れる前): `standard` 再現率 62%(誤引用1、記録なし 2/2)、`heldout` 75%(誤引用2、記録なし 2/2)。
-- **事前実行オフ/オンの実 LLM 比較は未測定。** これが今回の中心。
-- 前回の `smoke.py` はログイン系が `NG` だった(一時パスワードで `app` を起動したため)。直ったかは未確認。
-- `deploy/eval_gpu.sh` には、実行が途中で止まる、または誤った表示になる問題がある(作業2)。
+- 利用者が `9af306c` で `sh deploy/eval_gpu.sh` を実行し、結果の8ファイル(`trace-eval-{off,on}-*.json`)がリポジトリ直下にある。
+- 前回の確認では、コミット番号・セット名・モデル・エラー0は一致。オンは全問の最初の呼び出しが `prefetch: true`、オフは全呼び出しが `prefetch: false`。
+- **前回の「オフ4ファイルは無効」という判定は誤り。** 原因は指示書の「オフには無い」という曖昧な書き方。`prefetch: false` は「事前実行していない」という意味で、正しい記録(`features/evaluate.py` はすべての呼び出しにこの項目を書く)。有効の条件は「オフに `prefetch: true` の呼び出しが無い」こと。
+- **再評価はしない。** `deploy/eval_gpu.sh` を実行せず、利用者にも依頼しない。
+- `fresh` の記録なしはオフ・オンとも 1/2。実測前に固定した基準は「オンの記録なしが 2/2」を必要とするので、**不採用になる見込み**。基準はオフが 2/2 であることを想定していたが、結果を見たあとに読み替えない。
 
 ### 制約
 - この章は以降の章より優先する。
-- **外部通信はしない。** `openrouter` profile は今回使わない。
-- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・コマンドラインに出さない。** `.env` を開かない。パスワードをコマンドラインや環境変数に指定しない。
-- このサーバーは**共用**。GROMACS のコンテナ(`gmx-gpu`、`nifty_robinson` など)を止める・削除する・再起動しない。`docker rm`、`docker kill`、`docker system prune`、`docker volume rm`、`docker compose down`(`-v` を含む)は使わない。
-- `git push`、`sudo`、ファイアウォールの変更、`0.0.0.0` への公開、ポートの変更はしない。権限判定、Host 検証、`internal` ネットワークは緩めない。DB を初期化・削除しない。
-- あなたの実行環境から GPU と Docker が使えない場合がある。**GPU を使う評価は利用者が自分のシェルで実行する。**確認できなかったものは「未検証」と書く。
-- コードの追加は `docs/ADDING_CODE.md` に従う。`tests/test_architecture.py` の条件は変えない。`features/agent.py`、`evaluate.py`、`web.py` は200行の上限に近いので、増えるなら分ける。
-- **評価のルール:** 作業3の実測が終わるまで、`seed/`、質問と正解、プロンプト(`features/agent_tools.py`)、キーワード抽出、事前実行の処理(`features/agent.py`、`agent_prefetch.py`)を変えない。実測のあとも、同じセットの結果に合わせた調整はしない。
+- **今回は文書だけを変える。** コード、`seed/`、質問と正解、採点、プロンプト、既定値は変えない。
+- `trace-eval*.json` は実測の唯一の記録。**削除・移動・上書きしない。**コミットもしない。
+- 外部通信はしない。`.env` を開かない。パスワードや API キーを出力しない。
+- このサーバーは共用。他のコンテナを止めたり削除したりしない。`docker compose down`、`docker system prune`、`docker volume rm` は使わない。`git push` と `sudo` はしない。
 
 ### 作業0: 開始時の確認
-1. このファイルが未コミットなら、**これだけを1つのコミット**にする。
-2. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
-3. リポジトリ直下に `trace-eval-off-*.json` と `trace-eval-on-*.json` があるか確認する。
-   - 8個そろっている場合(利用者が実行済み): 各ファイルの `git_commit` と `summary.errors` を確認する。全部 `errors` が 0 で、`git diff --stat <git_commit> -- features lib config seed` が空なら、結果は有効。作業1と2のあと、実行を依頼せず作業3に進む。
-   - 一部だけ、または無効な場合: `trace-eval-old-<元の条件とセット>.json` に名前を変えて残す(消さない)。
+1. このファイルが未コミットなら、これだけを1つのコミットにする。
+2. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q`(前回は 124 件成功)。
+3. `git diff --stat 9af306c -- features lib config seed deploy` が空であることと、8ファイルがあることを確認する。違えば報告して停止する。
 
-### 作業1: 評価データの既知の弱点を、実測の前に記録する
-`docs/EVALUATION.md` に「既知の弱点」を追記し、`docs/DECISIONS.md` に1行を加えてコミットする。**直さずに記録だけする。**
-- `standard2` の Q1 は `suzuki:r1` が抜けている(`dec` は `r1` と `d-temperature` に基づき、質問は理由を聞いている)。Q2 は `sato:d-forcefield` が抜けている。Q3・Q6 の付け方と合わない。`standard2` は参考値で、採用の判定には使わない。
-- `fresh` の Q6 は参照元の `suzuki:md-note` だけが正解で、参照先の `suzuki:paper2` を含まない。オフ/オンで同じ正解を使うので、比較はできる。
-- `seed/` と質問は「解析窗口」と書いている。利用者が「窓」で入力すると一致しない可能性がある(`seed/` を変えると DB の作り直しが要るので、今回は変えない)。
-- 事前実行がオンだと、モデルがツールを呼ばなくても「検索の促し」は出ない(事前実行がツール記録に入るため)。つまり「オン」の条件は「事前実行あり・促しなし」である。
+### 作業1: 結果を検証して集計する
+リポジトリ直下で、次をそのまま実行する(書き換えない。ファイルは読むだけ)。
 
-### 作業2: `deploy/eval_gpu.sh` を直す
-直す問題:
-1. 1問でもエラーがあると `eval` が終了コード1を返し、`set -e` で**残りの条件とセットが実行されない**。失敗を記録して次に進み、最後に終了コードを非0にする。
-2. `ollama` の起動直後に `ollama list` を呼ぶため、準備前だと「モデルがありません」と誤って終了する。最大60秒待ち、「起動していない」と「モデルが無い」を分けて表示する。
-3. `app` を作り直した直後に `smoke.py` と `eval` を呼んでいる。`app` が HTTP で応答するまで最大60秒待つ(コンテナ内で `http://127.0.0.1:8000/` を確認)。
-4. 要約に使う `jq` が無いと、全部実行したあとで失敗する。何かを起動する前に確認する。
-5. 未コミットの変更があると、記録するコミット番号と実際のイメージの中身がずれる。`git status --porcelain` が空でなければ、何も起動せず終了する。
-6. 前回の結果ファイルが残っていると、今回の結果と取り違える。実行前に `trace-eval-<条件>-<セット>.json` があれば別名に退避し、要約は無いファイルを「失敗」と表示する。要約には `summary.errors` の列を加える。
+```bash
+~/.local/bin/uv run python - <<'EOF'
+import json
 
-テスト:
-- `tests/test_eval_gpu_script.py` に、`PATH` の先頭に偽の `docker`、`nvidia-smi`、`jq`、`git` を置いてスクリプトを実際に動かすテストを足す。少なくとも次を確認する。
-  - 1回目の `eval` が失敗しても8回すべて実行し、終了コードは非0で、後始末(`ollama` の停止、`app` の復帰、`smoke.py`)が走る。
-  - `ollama` が最初の1回だけ応答しなくても、続行する。
-  - `jq` が使えない、または作業ツリーが汚れている場合は、`docker` を一度も呼ばない。
-- テストは一時ディレクトリで行い、リポジトリの結果ファイルを触らない(スクリプトを一時ディレクトリにコピーして動かす)。
-- 既存のテストは「スクリプトに `-v` という文字列が無いこと」を確認している。`command -v` は使わず別の書き方にする(例: `jq --version >/dev/null`)。**既存のテストは弱めない。**
+COMMIT = "9af306c"
+SETS = ["standard", "standard2", "heldout", "fresh"]
+data = {}
+for cond in ("off", "on"):
+    for name in SETS:
+        d = json.load(open(f"trace-eval-{cond}-{name}.json", encoding="utf-8"))
+        data[cond, name] = d
+        bad = [k for k, ok in [("commit", d["git_commit"] == COMMIT), ("set", d["question_set"] == name),
+                               ("model", d["llm_model"] == "qwen2.5:7b"), ("errors", d["summary"]["errors"] == 0), ("count", len(d["questions"]) == 10)] if not ok]
+        for number, q in enumerate(d["questions"], 1):
+            flags = [bool(c.get("prefetch")) for c in q["tool_calls"]]
+            ok = (flags[:1] == [True] and not any(flags[1:])) if cond == "on" else not any(flags)
+            if not ok:
+                bad.append(f"Q{number}:prefetch")
+        print(f"検証 {cond:3} {name:9}: {'有効' if not bad else '無効 ' + str(bad)}")
 
-`sh -n` と `pytest` が通ったらコミットする。
+print("\n条件 | セット | 再現率 | 誤引用 | 記録なし | 自力tool | 平均秒")
+for (cond, name), d in data.items():
+    s = d["summary"]
+    print(f"{cond} | {name} | {s['recall_mean']:.3f} | {s['wrong_citation_count']} | {s['no_record_ok']}/2 | "
+          f"{s['tool_call_question_count']}/10 | {s['response_seconds_mean']:.1f}")
 
-**ここで、結果が無ければ停止する。** 利用者に次を依頼する。
+off, on = data["off", "fresh"]["summary"], data["on", "fresh"]["summary"]
+checks = {"再現率 +0.15以上": on["recall_mean"] - off["recall_mean"] >= 0.15,
+          "誤引用が増えない": on["wrong_citation_count"] <= off["wrong_citation_count"],
+          "オンの記録なし 2/2": on["no_record_ok"] == 2}
+print("\n採用判定(fresh):", checks, "→", "条件を満たした" if all(checks.values()) else "満たさない")
+
+print("\n失敗の分類")
+for (cond, name), d in data.items():
+    count = {"a": [], "b": []}
+    for number, q in enumerate(d["questions"], 1):
+        if q["expected_ids"] and q["recall"] < 1:
+            found = {i for r in q["tool_results"] for i in r["returned_ids"]}
+            count["a" if any(i not in found for i in q["missing_ids"]) else "b"].append(f"Q{number}")
+    no_self = [f"Q{n}" for n, q in enumerate(d["questions"], 1)
+               if all(c.get("prefetch") for c in q["tool_calls"])]
+    print(f"{cond} {name}: (a)検索に出ない={count['a']} (b)出たが引用しない={count['b']} 自力tool無し={no_self}")
+
+print("\n記録なしで NG の回答")
+for (cond, name), d in data.items():
+    for number, q in enumerate(d["questions"], 1):
+        if not q["expected_ids"] and not q["no_record_ok"]:
+            print(f"- {cond} {name} Q{number} {q['question']}")
+            print(f"  引用={q['citations']} 未確認={q['unverified']} 定型文={'記録が見つかりません' in (q['answer'] or '')}")
+            print(f"  回答={(q['answer'] or '')[:300]!r}")
+EOF
 ```
-cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh
-```
-質問の処理だけで8〜10分が目安(前回は10問で約60秒、今回は8回分)。終わったら「作業3を再開して」と伝えてもらう。結果を推測したり、モックの値で代用したりしない。
 
-### 作業3: 結果の判定と記録(利用者の実行後)
-1. 8個の JSON の `git_commit`、`question_set`、`llm_model`、`summary.errors` を確認する。条件と `tool_calls[].prefetch` が合っているかも確認する(オンの各問の最初の呼び出しが `prefetch: true`、オフには無い)。合わないもの、エラーがあるものは、無効として報告し停止する。
-2. `docs/EVALUATION.md` に、条件×セットの表(再現率、誤引用、記録なし、モデルが自分でツールを呼んだ質問数、平均秒)を、値を変えずに記録する。
-3. **採用の判定は `fresh` だけで行う(実測前に固定した基準):** オンの再現率がオフより **0.15 以上高く**、誤引用がオフより多くなく、記録なしが **2/2** なら「採用の条件を満たした」。それ以外は「満たさない」。`fresh` の記録ありは8問・正解は各1件なので、実質2問以上の改善が必要。
-4. 失敗した質問(再現率が1未満)を、条件ごとに分類して数える。trace の `expected_ids`、`tool_results[].returned_ids`、`citations`、`tool_calls` から判断する。
-   - (a) 正解がどのツール結果にも出ていない(検索の問題)
-   - (b) 出ていたのに引用しなかった(モデルの問題)
-   - 別に、モデルが自分でツールを呼ばなかった問の数も数える。
-5. `docs/PROGRESS.md` と `docs/DECISIONS.md` を更新してコミットする。
-6. **既定値は変えずに停止する。** 条件を満たした場合は、既定をオンにするときに変える場所(コード、`docker-compose.yml`、`.env.example`、テスト)を列挙し、利用者の返事を待つ。満たさない場合は、次に直すべきなのが (a) と (b) のどちらかを、件数を根拠に1〜2行で提案する。
+- 出力の全体を報告に含める。
+- 「無効」が1つでもあれば、理由を報告して停止する。再評価はしない。
+- `docker` が使えれば `docker compose exec -T app python deploy/smoke.py` を実行する。使えなければ、利用者に同じコマンドの実行を依頼し、「未確認」と書いて先に進む。
 
-### 完了したら(停止するたびに報告する)
-- 実行したコマンドと実際の出力の要点、コミット番号
-- 変更の要約と追加したテスト
-- 利用者への依頼コマンド
-- 未検証の項目(GPU での実評価、`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
+### 作業2: 結果と判定を記録する
+- `docs/EVALUATION.md`: 条件×セットの表(値を変えない)、採用基準の3項目それぞれの可否、結論。前回の無効判定を取り消した理由も1〜2行で書く。
+- `docs/DECISIONS.md`: 事前実行の採否と理由。不採用なら、コードは残して既定オフのままにする。
+- 注意書き: 「オン」は「事前実行あり・検索の促しなし」であること。記録ありは各セット8問で、1問が 12.5 ポイントに当たること。
+
+### 作業3: 失敗の内訳を記録する
+- 作業1の「失敗の分類」を `docs/EVALUATION.md` に転記する。`standard2` は `standard` と同じ質問なので、合計するときは除く。
+- 「記録なしで NG の回答」を、1件ずつ次に分類して記録する(回答は架空データなので短く引用してよい)。
+  - (i) 記録を引用して、関係があるかのように答えた
+  - (ii) 引用は無く、定型文と違う言い方で「無い」と答えた(採点の厳しさの問題)
+  - (iii) 引用は無く、記録に無い内容を作った
+- **採点は変えない。** (ii) があっても、今回の数値はそのまま。
+
+### 作業4: 次の実験の案を1つだけ書く(実装しない)
+`standard`・`heldout`・`fresh` の**オフ**の結果で、次の3つの件数を数え、最も多いものを対象にする(同数なら上を優先)。
+1. 記録なしの NG → 「記録が無い」と判断させる方法
+2. (b) 検索に出たのに引用しない → 引用の指示、またはツール結果の見せ方
+3. (a) 検索に出ない → 検索語の作り方
+
+`docs/EVALUATION.md` に「次の実験の案(未承認)」として、次を書く。
+- 対象の失敗と件数、変えるものを**1つだけ**
+- 測り方: 今の4セットは結果を見たので判定に使わない。**新しいセット(記録あり16問・記録なし4問を目安)を、実装より先に作ってコミットする**
+- 数値の採用基準(記録なしの条件は、比較するオフの値からの変化で書く)
+
+ここでは質問の作成も実装もしない。文書をコミットして停止し、利用者の承認を待つ。
+
+### 完了したら
+次を報告して停止する: 作業1の出力、コミット番号、採否と理由、失敗の内訳、次の実験の案、未検証の項目(`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)。
 
 ## 1. 背景と目的
 
@@ -170,7 +204,7 @@ YAMLフロントマター(`key, type, title, project, visibility, sensitivity, l
 - `propose_node` の payload は `type / title / body / attrs / links`。`to` はその会話でツールが返したノードのみ。`import_key` は拒否。承認は依頼者本人が1回だけ行い、承認時に権限を再確認してノードとエッジをまとめて作る。
 - 会話履歴はセッションごとにプロセス内メモリのみ。ログアウトで破棄し、見えなくなった記録があれば履歴を捨てる。Uvicorn は1ワーカー。
 - 監査ログは読み取り・書き込み・LLM 送信・提案の決定を記録する(本文は記録しない)。
-- 検索の事前実行(実験中、既定オフ): `LABGRAPH_AGENT_PREFETCH=on` のときだけ、履歴の無い質問の最初に、質問のキーワードで `search_nodes` を通常のツール呼び出しと同じ経路で実行する。記録に `prefetch: true` を付け、「モデルが自分で呼んだ数」に含めない。
+- 検索の事前実行(実験用、既定オフ): `LABGRAPH_AGENT_PREFETCH=on` のときだけ、履歴の無い質問の最初に、質問のキーワードで `search_nodes` を通常のツール呼び出しと同じ経路で実行する。記録に `prefetch: true` を付け、「モデルが自分で呼んだ数」に含めない。
 
 ### 4.5 ワークフロー(`config/workflows/*.yaml`)
 項目: `name` `label` `description` `instructions` `tools` `example_questions`。
