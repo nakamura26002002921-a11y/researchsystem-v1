@@ -20,6 +20,7 @@ from features.web_models import (
     NodeCreate,
     NodeUpdate,
 )
+from features.web_auth import build_router
 from features.llm import is_external_llm
 from features.web_startup import check_startup
 from lib import auth
@@ -159,7 +160,9 @@ def chat(request: Request, body: Chat, user=Depends(current_user)):
     if is_error(data):
         raise HTTPException(data["status"], data["error"])
     with histories_lock:
-        histories[token] = data.pop("history")
+        history = data.pop("history")
+        history["_user_id"] = user["id"]
+        histories[token] = history
     return data
 
 
@@ -192,5 +195,6 @@ def run(command: str, user, params: dict | None = None):
     return data
 
 
+app.include_router(build_router(current_user, COOKIE, histories, histories_lock))
 # 静的ファイル。これより後に登録した API は隠れるので、必ず末尾に置く
 app.mount("/", StaticFiles(directory=ROOT / "web" / "static", html=True), name="web")

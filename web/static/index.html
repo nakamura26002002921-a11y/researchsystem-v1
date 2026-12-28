@@ -29,6 +29,7 @@
         <button id="nav-home" type="button">検索</button>
         <button id="nav-chat" type="button">AIに質問</button>
         <button id="nav-create" type="button">新しい記録</button>
+        <button id="nav-password" type="button">パスワード変更</button>
       </nav>
       <section id="home-view">
         <h2>記録を検索</h2>
@@ -85,6 +86,15 @@
           </label>
           <button type="submit">作成</button>
           <button type="button" id="create-cancel">やめる</button>
+        </form>
+      </section>
+      <section id="password-view" hidden>
+        <h2>パスワードを変更</h2>
+        <form id="password-form">
+          <label>現在のパスワード<input id="password-current" type="password" autocomplete="current-password" required></label>
+          <label>新しいパスワード<input id="password-new" type="password" autocomplete="new-password" minlength="8" required></label>
+          <label>新しいパスワード(確認)<input id="password-confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+          <button type="submit">変更する</button>
         </form>
       </section>
       <section id="edit-view" hidden>

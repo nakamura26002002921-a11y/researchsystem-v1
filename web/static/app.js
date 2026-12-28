@@ -2,7 +2,7 @@
 // 画面の状態管理。チャット画面は chat.js。
 const state = { me: null, schema: null, projects: [], workflows: [], node: null };
 const $ = (id) => document.getElementById(id);
-const SUBVIEWS = ["home-view", "chat-view", "node-view", "create-view", "edit-view", "trace-view"];
+const SUBVIEWS = ["home-view", "chat-view", "node-view", "create-view", "password-view", "edit-view", "trace-view"];
 
 function showMessage(text, isError = false) {
   const box = $("message");
@@ -207,6 +207,25 @@ async function submitCreate(event) {
   }
 }
 
+async function submitPassword(event) {
+  event.preventDefault();
+  const next = $("password-new").value;
+  if (next !== $("password-confirm").value) {
+    showMessage("新しいパスワードが一致しません。", true);
+    return;
+  }
+  try {
+    await send("/api/password", {
+      current_password: $("password-current").value,
+      new_password: next,
+    });
+    $("password-form").reset();
+    showMessage("パスワードを変更しました。");
+  } catch (error) {
+    handleError(error);
+  }
+}
+
 function openTrace(id) {
   state.traceRoot = id;
   showView("trace-view");
@@ -258,8 +277,10 @@ function wire() {
   $("nav-home").addEventListener("click", () => showView("home-view"));
   $("nav-chat").addEventListener("click", () => openChat());
   $("nav-create").addEventListener("click", () => showView("create-view"));
+  $("nav-password").addEventListener("click", () => showView("password-view"));
   $("create-cancel").addEventListener("click", () => showView("home-view"));
   $("create-form").addEventListener("submit", submitCreate);
+  $("password-form").addEventListener("submit", submitPassword);
   $("edit-form").addEventListener("submit", submitEdit);
   $("edit-cancel").addEventListener("click", () => openNode(state.node.id));
   $("trace-form").addEventListener("submit", (event) => {
