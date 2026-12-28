@@ -6,178 +6,92 @@
 
 ## 0. 現在の状況と今回の作業
 
-### 現在の状況
-- `0a1e450` まで完了。検索の事前実行は不採用(既定オフ、コードは残す)。`pytest` は 124 件。
-- 利用者は `docs/EVALUATION.md` の次の案「引用の指示だけを強化する」を進める。
-- この案の根拠は弱い。測る前に次の点を記録しておく。
-  - (b)「出たが引用しない」3件は `standard` の Q3・Q5・Q7 だけで、`standard` の正解には既知の誤りがある(Q7 など)。
-  - (a) 3件はすべて、モデルが一度も検索していない問だった(検索の精度の問題ではない)。
-  - `fresh` はオフで再現率 1.000 となり、改善を測れなかった。
-- そのため、新しい質問は記録の呼び名や題名の言葉をなるべく避けたものにし、採用基準に「判定不能」の条件を足す。
+### 0.1 現在の状況
+- FRESH2 の引用指示実験まで完了(`11d4303`)。引用指示と検索の事前実行は不採用(既定オフ、コードは残す)。引用率の調整は打ち切る。
+- `data/smoke-last.txt` は、3利用者ログイン以降の5項目が NG。原因は未確認。
+- 利用者は `sato` `suzuki` `tanaka` に固定されている(`lib/config.py` の `SEED_USERS`)。利用者・プロジェクトを追加する手段が無い。
 
-### 制約
+### 0.2 目標: PoC 満点(100点)の定義
+分子動力学に限らず、ゲーム開発、数学の研究、歴史のゼミなどの研究活動を、複数人で使える基盤にする。
+点は、対応する受け入れテストがすべて通った区分にだけ付ける(部分点なし)。実行していないテストは 0 点。
+
+| 区分 | 点 | 受け入れ条件 | Phase |
+|---|---|---|---|
+| 多人数利用 | 30 | B1〜B6 | 7(今回) |
+| 分野を選ばない | 25 | C1: 3分野(ゲーム開発・数学・歴史)の架空データを同じ DB で扱える。C2: 型の追加は YAML だけ。C3: 所属外の分野の記録が検索・来歴・AI に出ない | 8 |
+| 協働 | 20 | D1: タスク(担当・期限・状態)。D2: 担当者は状態だけ更新できる。D3: 他人の記録に議論を付けられる。D4: 人が書いた記録と AI 提案由来の記録を区別して表示する | 9 |
+| AI の分野横断利用 | 15 | E1: 分野ごとの新しい質問セット(実装前に固定)で、実 LLM の引用の再現率 0.75 以上、誤引用 1 以下、記録なしの成功 4 問中 3 以上 | 10 |
+| 運用 | 10 | F1: バックアップと復元。F2: 実機の smoke が全項目 OK。F3: 管理者と利用者の手順書どおりに別の人が使える | 10 |
+
+Phase 8〜10 は予定であり、**今回は実装しない**。対象外: GROMACS 等の実行、複数の研究室、インターネットや LAN への公開。
+
+#### Phase 7 の受け入れテスト
+- **B1** 管理コマンドで利用者を追加すると、再起動やDBの作り直しなしでログインできる。
+- **B2** プロジェクトを作ってメンバーを追加すると、そのメンバーだけが `project` の記録を見られる。外すと、検索・取得・来歴・会話の引き継ぎのどれにも出ない。
+- **B3** 本人が Web でパスワードを変更できる。旧パスワードは使えず、同じ利用者の他のセッションは切れる。
+- **B4** 無効化した利用者はログインできず、既存のセッションも切れる。その人が作った記録は残り、公開範囲は変わらない。
+- **B5** 管理者でない利用者の管理操作は拒否される。Web・AI・MCP から管理操作を呼ぶ経路が無い。
+- **B6** 追加した利用者を含む5人が同時に検索・作成・編集しても、エラーも上書き消失も起きない。同じ版の同時編集は片方が 409。
+
+### 0.3 制約
 - この章は以降の章より優先する。
-- 変えてよいのは、下の作業2〜4に書いたものだけ。`seed/`、既存の4セット、採点、既定値は変えない。
-- **作業2のコミット後は、質問・正解・指示文・採用基準を変えない。**結果を見たあとの調整もしない。
-- `trace-eval*.json` は実測の記録。削除・上書きしない。コミットしない。
-- 外部通信はしない。`.env` を開かない。パスワードや API キーを出力しない。
-- このサーバーは共用。他のコンテナを止めたり削除したりしない。`docker compose down`、`docker system prune`、`docker volume rm` は使わない。`git push` と `sudo` はしない。
-- コードの追加は `docs/ADDING_CODE.md` に従う。`features/agent.py` と `evaluate.py` は200行の上限に近い。超えるなら分ける。テストの条件は変えない。
+- 架空データと架空の利用者名だけを使う。外部通信はしない。`.env` を開かない。パスワードや API キーを出力しない。
+- 既存の DB とボリュームは消さない。`seed --reset` は一時 DB にだけ使う。テーブル定義は変えない。
+- `seed/`、質問セット、採点、`trace-eval*.json` は変えない。
+- 共用サーバー。他のコンテナを操作しない。`docker compose down`、`docker system prune`、`docker volume rm`、`git push`、`sudo` は使わない。
+- `AGENTS.md` のトップダウンの規則を守る(`LAYERS` へのモジュール名の追加だけ可)。
+- テストの期待値を変えてよいのは、作業3の「起動時の確認」に関するものだけ。
 
 ### 作業0: 開始時の確認
-このファイルだけをコミットし、`git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
+このファイルだけをコミットし、`git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を報告する。
 
-### 作業1: 既存の結果を `standard2` の正解で見直す(GPU 不要)
-リポジトリ直下で次を実行し、出力を `docs/EVALUATION.md` に「参考(公式の数値は変えない)」として記録する。ファイルが無ければ「未実施」と書いて進む。
+### 作業1: smoke の NG の原因を調べる(修正はまだしない)
+- `deploy/smoke.py`、`deploy/eval_gpu.sh`、`deploy/entrypoint.sh`、`docker-compose.yml` を読み、ログインが失敗する条件を挙げる。
+- 一時 DB と一時サーバーで smoke を実行し、全項目が通るかを確認する(テスト用パスワードを使う)。
+- 仮説は「永続ボリュームの DB のパスワードが、現在の環境変数と違う」。確認できていなければ「仮説」と書く。
+- 結果を `docs/PROGRESS.md` に書く。実機の DB は作業2の完了後に利用者が直す。
 
-```bash
-~/.local/bin/uv run python - <<'EOF'
-import json
+### 作業2: 利用者とプロジェクトの管理(CLI のみ)
+権限の判定と SQL は `lib/admin.py`(新規)、入出力は `features/admin.py`(新規)に置き、`labgraph.py` から呼ぶ。`COMMANDS` には足さない。
 
-old = json.load(open("trace-eval-off-standard.json", encoding="utf-8"))
-new = json.load(open("trace-eval-off-standard2.json", encoding="utf-8"))
-print("standard で再現率1未満だった問(下に無ければ該当なし):")
-for n, (x, y) in enumerate(zip(old["questions"], new["questions"]), 1):
-    if x["expected_ids"] and x["recall"] < 1:
-        want, got = set(y["expected_ids"]), set(x["citations"])
-        print(f"Q{n}: standard の正解 {x['recall']:.2f} / standard2 の正解 {len(want & got) / len(want):.2f} / "
-              f"回答が2回とも同じ={x['answer'] == y['answer']} / ツール呼び出し={len(x['tool_calls'])}")
-EOF
-```
+| コマンド | 内容 |
+|---|---|
+| `admin-bootstrap --name N` | 管理者が1人もいないときだけ使える。N が居れば管理者にし、居なければ作る |
+| `user-add --user A --name N` | 利用者を追加 |
+| `user-password --user A --name N` | パスワードを再設定し、N のセッションを消す |
+| `user-disable --user A --name N` | パスワードをランダム値のハッシュにし、N のセッションを消す。自分自身と最後の管理者は無効化できない |
+| `project-add --user A --project P` | プロジェクトを作る |
+| `member-add` / `member-remove` `--user A --project P --name N` | 所属の追加と削除 |
+| `user-list --user A` / `project-list --user A` | 一覧(ハッシュは返さない) |
 
-### 作業2: 質問・正解・指示文・基準を、実装より先にコミットする
-1. `features/eval_questions.py` の末尾に次を**そのまま**追加し、`evaluate.py` と `labgraph.py eval --set` に `fresh2` を加える。
+- `user-add` などは、`A` が `is_admin` でなければ拒否する。
+- パスワードは引数や `--json` で受け取らない。端末では `getpass` で2回、端末でなければ標準入力の1行。8文字以上。
+- 利用者名は `^[a-z][a-z0-9_-]{1,31}$`。重複は拒否する。
+- 監査ログに操作を残す。パスワードは残さない。
+- `is_admin` は他人の private を読む権限を与えない(3章のまま)。
 
-```python
-# 記録ありは、答えが1つの記録に特定できる問いだけ。題名の言葉や記録の呼び名はなるべく使わない。
-FRESH2 = [
-    {"q": "変異を入れると高温でも形が崩れにくくなる、と最初に予想した仮説はどれ?", "expect": ["sato:h1"]},
-    {"q": "見直し後の考えでは、何K以上になると接触の組み替えが始まるとされる?", "expect": ["sato:h2"]},
-    {"q": "シミュレーションを始める構造には何を使うことになっている?", "expect": ["sato:modeling-note"]},
-    {"q": "1つの温度だけでは変異の影響が分からないのでは、と指摘が出た話し合いはどれ?", "expect": ["sato:d-temperature"]},
-    {"q": "二次構造の再現性を重く見て片方の力場を推す意見にまとまった話し合いはどれ?", "expect": ["sato:d-forcefield"]},
-    {"q": "300 K・100 nsの計算の出力はどう評価された?", "expect": ["suzuki:r1"]},
-    {"q": "一番はじめの計算では、どの系を何本ずつ走らせた?", "expect": ["suzuki:e1"]},
-    {"q": "温度を3通りにした実験では、1本を何nsにした?", "expect": ["suzuki:e2"]},
-    {"q": "比較で劣った方の力場では、何が大きかった?", "expect": ["suzuki:r3"]},
-    {"q": "本番計算の出力の解析は誰に頼むことになった?", "expect": ["suzuki:r4"]},
-    {"q": "条件の変更は、いつから適用すると決まった?", "expect": ["suzuki:dec"]},
-    {"q": "反復ごとの初期速度の与え方はどこにまとめてある?", "expect": ["suzuki:md-note"]},
-    {"q": "tanaka、sato、suzukiの3人で解釈を話し合った結論は?", "expect": ["tanaka:d-analysis"]},
-    {"q": "300 Kを解析の中心にしなかったのはなぜ?", "expect": ["tanaka:dec3"]},
-    {"q": "解析の手順では、どの指標を計算することになっている?", "expect": ["tanaka:analysis-note"]},
-    {"q": "総説を読んで一般的な傾向をまとめたのはどの記録?", "expect": ["tanaka:survey-note"]},
-    {"q": "電子顕微鏡で観察した記録はある?", "expect": [], "no_record": True},
-    {"q": "ドッキング計算をした記録はある?", "expect": [], "no_record": True},
-    {"q": "試薬の発注について書いた記録はある?", "expect": [], "no_record": True},
-    {"q": "学会発表の予定を書いた記録はある?", "expect": [], "no_record": True},
-]
-```
+### 作業3: 固定の3利用者への依存を外す
+- `features/web_startup.py`: 3人分の初期パスワードの確認をやめ、「DB に利用者が1人以上いる」ことを確認する。対応するテストは書き換えてよい。
+- `seed` は今のまま(架空の3人を作る)。`SEED_USERS` を seed 以外で使わない。
+- コンテナの初回起動(DB が無いとき)の動きは変えない。
 
-2. `docs/EVALUATION.md` に次を書く。
-   - 正解の規則: 質問の答えが書かれている記録を1件だけ正解にする。
-   - 追加する指示文(これ以外の文言にしない):
+### 作業4: 本人によるパスワード変更
+- `POST /api/password`(現在と新しいパスワード、JSON のみ、ログイン必須)。現在のパスワードが違えば拒否する。
+- 成功したら、本人の他のセッションと会話履歴を消す。今のセッションは残す。
+- 画面に日本語の入力欄を足す(`textContent` のみ、`type="password"`)。
+- `features/web.py` が200行を超えるなら分割する。静的ファイルの mount は末尾のまま。
 
-```
-- 回答を書く前に、ツール結果(related を含む)から質問に直接答える記録を選び、その記録IDを必ず回答に付けてください。
-- 理由や根拠を聞かれたときは、根拠になった記録のIDも付けてください。
-- 質問に直接答えない記録のIDは付けないでください。
-```
+### 作業5: 受け入れテストと文書
+- `tests/test_multiuser.py` に B1〜B6 を書く。HTTP を使うものは実サーバーで確認する。
+- `README.md`: 管理者の手順(最初の管理者の作り方、利用者追加)と利用者の手順。各自の PC からは `ssh -L 8080:127.0.0.1:8080 <サーバー>` で接続する。
+- `docs/SECURITY.md`: サーバーのシェルを使える人は `--user` で誰にでもなれる。一般の利用者にはシェルを渡さず、転送専用の SSH アカウントにする(設定は管理者が行う)。古くなった記述(Docker 未検証など)も `docs/PROGRESS.md` に合わせて直す。
+- `docs/DECISIONS.md` と `docs/PROGRESS.md` を更新する。
 
-   - 採用基準(`fresh2` で、指示文なし=オフ、あり=オン を比較する):
-     - **オフの再現率が 0.85 を超えたら「判定不能」**とし、採用しない。
-     - それ以外は、(1) オンの再現率がオフより 0.15 以上高い(16問なので3問以上) (2) 誤引用がオフより多くない (3) 記録なしの成功数(4問中)がオフ以上。すべて満たせば「採用の条件を満たした」。
-3. この内容だけをコミットし、番号を控える。
-
-### 作業3: 指示文のオン/オフを実装する(既定オフ)
-- `features/agent_tools.py`: 作業2の指示文を `CITE_HINT` にする(末尾は改行)。次の2つの関数を足す(`lib.config.env` を使う)。
-  - `system_prompt(instructions)`: `LABGRAPH_AGENT_CITE_HINT=on` のときだけ `RULES + CITE_HINT + "\n" + instructions`。それ以外は今と同じ `RULES + "\n" + instructions`。
-  - `agent_options()`: `{"cite_hint": "on"か"off", "prefetch": "on"か"off"}` を返す。
-- `features/agent.py`: `RULES + "\n" + workflow["instructions"]` を `system_prompt(workflow["instructions"])` に置き換える。
-- `features/evaluate.py`: 結果の JSON の先頭部分に `agent_options` を必ず記録する。
-- `docker-compose.yml` の `app` に `LABGRAPH_AGENT_CITE_HINT: ${LABGRAPH_AGENT_CITE_HINT:-off}` を足す(**これが無いと、オンにしても効かない**)。`.env.example` にコメントで追記する。
-- テスト: オフの指示文が今と一致する、オンで指示文が入る、評価の JSON に `agent_options` が入る、compose にこの変数がある。
-
-### 作業4: `deploy/eval_gpu.sh` を対応させる
-- `--compare prefetch|cite` を足す。省略時は `prefetch` で、今の動きとファイル名を変えない。
-- `cite` のときは、条件 `off`/`on` を `LABGRAPH_AGENT_CITE_HINT` に入れ、`LABGRAPH_AGENT_PREFETCH=off` を指定する。出力は `trace-eval-cite-<条件>-<セット>.json`。
-- `--sets` に `fresh2` を許可する。
-- 後始末の `smoke.py` の出力を `data/smoke-last.txt`(Git 対象外)にも保存して表示する。失敗は終了コードに反映する。
-- 偽の `docker` を使う既存のテストの方式で、`cite` の条件が `docker` に渡ることとファイル名を確認する。`sh -n` と `pytest` が通ったらコミットする。
-
-**ここで停止し**、利用者に次の実行を依頼する(質問の処理は4〜5分が目安)。
-```
-cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh --compare cite --sets fresh2
-```
-終わったら「作業5を再開して」と伝えてもらう。モックの値で代用しない。
-
-### 作業5: 判定と記録(利用者の実行後)
-1. 次を実行する(書き換えない)。
-
-```bash
-~/.local/bin/uv run python - <<'EOF'
-import json
-import subprocess
-
-data = {c: json.load(open(f"trace-eval-cite-{c}-fresh2.json", encoding="utf-8")) for c in ("off", "on")}
-bad = []
-for c, d in data.items():
-    checks = {"set": d["question_set"] == "fresh2", "model": d["llm_model"] == "qwen2.5:7b",
-              "errors": d["summary"]["errors"] == 0, "count": len(d["questions"]) == 20,
-              "option": d.get("agent_options") == {"cite_hint": c, "prefetch": "off"}}
-    bad += [f"{c}:{key}" for key, ok in checks.items() if not ok]
-commits = sorted({d["git_commit"] for d in data.values()})
-diff = subprocess.run(["git", "diff", "--stat", commits[0], "--", "features", "lib", "config", "seed"],
-                      capture_output=True, text=True)
-if len(commits) != 1 or diff.returncode or diff.stdout.strip():
-    bad.append(f"コミット不一致または測定後の変更 {commits}")
-print("検証:", "有効" if not bad else f"無効 {bad}")
-
-print("条件 | 再現率 | 誤引用 | 記録なし | 自力tool | 平均秒")
-for c, d in data.items():
-    s = d["summary"]
-    print(f"{c} | {s['recall_mean']:.4f} | {s['wrong_citation_count']} | {s['no_record_ok']}/4 | "
-          f"{s['tool_call_question_count']}/20 | {s['response_seconds_mean']:.1f}")
-
-for c, d in data.items():
-    kinds = {"検索していない": [], "(a)検索に出ない": [], "(b)出たが引用しない": []}
-    for n, q in enumerate(d["questions"], 1):
-        if q["expected_ids"] and q["recall"] < 1:
-            found = {i for r in q["tool_results"] for i in r["returned_ids"]}
-            if not q["tool_calls"]:
-                kinds["検索していない"].append(n)
-            else:
-                missing = any(i not in found for i in q["missing_ids"])
-                kinds["(a)検索に出ない" if missing else "(b)出たが引用しない"].append(n)
-    print(c, "失敗の分類:", kinds)
-
-pairs = list(enumerate(zip(data["off"]["questions"], data["on"]["questions"]), 1))
-print("改善した問:", [n for n, (x, y) in pairs if y["recall"] > x["recall"]])
-print("悪化した問:", [n for n, (x, y) in pairs if y["recall"] < x["recall"]])
-for c, d in data.items():
-    for n, q in enumerate(d["questions"], 1):
-        if not q["expected_ids"] and not q["no_record_ok"]:
-            print(f"記録なしNG {c} Q{n} 引用={q['citations']} 回答={(q['answer'] or '')[:200]!r}")
-
-off, on = data["off"]["summary"], data["on"]["summary"]
-if bad:
-    print("判定: 無効")
-elif off["recall_mean"] > 0.85:
-    print("判定: 判定不能(オフが高すぎて +0.15 を確認できない)→ 採用しない")
-else:
-    checks = {"再現率 +0.15以上": on["recall_mean"] - off["recall_mean"] >= 0.15,
-              "誤引用が増えない": on["wrong_citation_count"] <= off["wrong_citation_count"],
-              "記録なし成功がオフ以上": on["no_record_ok"] >= off["no_record_ok"]}
-    print("判定:", "採用の条件を満たした" if all(checks.values()) else "満たさない", checks)
-EOF
-```
-
-2. 出力を `docs/EVALUATION.md` に値を変えずに記録し、`docs/DECISIONS.md` と `docs/PROGRESS.md` を更新してコミットする。「無効」なら理由を報告して停止する。
-3. `data/smoke-last.txt` があれば、`OK` / `NG` を記録する。無ければ「未確認」と書く。
-4. **既定値は変えずに停止する。**条件を満たした場合は、既定をオンにするときに変える場所を列挙して、利用者の返事を待つ。
-
-### 完了したら(停止するたびに報告する)
-実行したコマンドと出力の要点、コミット番号、変更の要約、利用者への依頼コマンド、未検証の項目(`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)。
+### 完了条件と報告
+- `~/.local/bin/uv run pytest -q` がすべて通る。モックの `labgraph.py eval` の数値が作業前と同じ(作業前に記録しておく)。
+- 作業ごとにコミットする。
+- **作業5まで終えたら停止する。**報告するもの: コマンドと結果、コミット番号、B1〜B6 の結果、smoke の原因、未検証の項目。
+- 利用者に依頼する実機の手順(アプリの再ビルド、`admin-bootstrap`、`user-password`、smoke)を、コピーして実行できる形で示す。
 
 ## 1. 背景と目的
 
