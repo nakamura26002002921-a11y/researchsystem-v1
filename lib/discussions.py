@@ -22,7 +22,7 @@ def list_discussions(conn, actor: Actor, target_id: str) -> list[dict]:
         "SELECT n.* FROM nodes n JOIN edges e ON e.src_id=n.id "
         "WHERE e.type='discusses' AND e.dst_id=? ORDER BY e.created_at, e.rowid", (target["id"],)
     ).fetchall()
-    items = [node_dict(row) for row in rows if _visible(conn, actor, row)]
+    items = [node_dict(row, conn) for row in rows if _visible(conn, actor, row)]
     audit(conn, actor, "discussions", [target_id, *(item["id"] for item in items)])
     return items
 

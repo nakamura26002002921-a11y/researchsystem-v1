@@ -25,7 +25,7 @@ def set_state(conn, actor, node_id: str, version: int, state: str) -> dict:
     )
     if cur.rowcount != 1:
         raise LGError("バージョンが競合しています。再読み込みしてやり直してください", 409)
-    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone())
+    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone(), conn)
     _save_revision(conn, actor, node, "タスク状態変更")
     audit(conn, actor, "set_task_state", [node_id])
     return node
@@ -42,7 +42,7 @@ def list_tasks(conn, actor, state: str | None = None) -> list[dict]:
         if state is not None and json.loads(row["attrs_json"]).get("state") != state:
             continue
         if can_view(conn, actor, row):
-            tasks.append(node_dict(row))
+            tasks.append(node_dict(row, conn))
     tasks.sort(key=lambda node: (node["attrs"].get("due") is None,
                                 node["attrs"].get("due") or "", node["updated_at"]))
     audit(conn, actor, "tasks", [node["id"] for node in tasks])

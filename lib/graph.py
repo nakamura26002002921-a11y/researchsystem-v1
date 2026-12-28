@@ -3,7 +3,7 @@ from collections import deque
 
 from lib.access import Actor, LGError, find_visible, visible_row
 from lib.config import edge_allowed, load_schema
-from lib.db import audit, new_id, now
+from lib.db import audit, new_id, node_origin, now
 
 MAX_TRACE = 50
 
@@ -50,8 +50,7 @@ def trace(conn, actor: Actor, node_id: str, direction: str = "why", depth: int =
     if depth < 0:
         raise LGError("depth は 0 以上で指定してください")
     root = visible_row(conn, actor, node_id)
-    entries = [{"id": root["id"], "title": root["title"], "type": root["type"],
-                "depth": 0, "via": None, "direction": None, "from": None}]
+    entries = [_trace_entry(conn, root, 0, None, None, None)]
     seen, queue = {node_id}, deque([(node_id, 0)])
     while queue and len(entries) < MAX_TRACE:
         cur, d = queue.popleft()
@@ -68,9 +67,14 @@ def trace(conn, actor: Actor, node_id: str, direction: str = "why", depth: int =
             if other is None:
                 continue
             seen.add(other_id)
-            entries.append({"id": other["id"], "title": other["title"], "type": other["type"],
-                            "depth": d + 1, "via": e["type"],
-                            "direction": "out" if went_out else "in", "from": cur})
+            entries.append(_trace_entry(conn, other, d + 1, e["type"],
+                                        "out" if went_out else "in", cur))
             queue.append((other_id, d + 1))
     audit(conn, actor, "trace", [x["id"] for x in entries])
     return {"root": node_id, "direction": direction, "depth": depth, "nodes": entries}
+
+
+def _trace_entry(conn, row, depth, via, direction, from_id) -> dict:
+    return {"id": row["id"], "title": row["title"], "type": row["type"],
+            "origin": node_origin(conn, row["id"]), "depth": depth, "via": via,
+            "direction": direction, "from": from_id}

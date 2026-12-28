@@ -149,6 +149,8 @@ class Web(SeededCase):
         c = self.client("sato", "pw-sato")
         r = c.post("/api/nodes", json={"type": "note", "title": "x", "owner_id": 99})
         self.assertEqual(r.status_code, 422)
+        r = c.post("/api/nodes", json={"type": "note", "title": "x", "reason": "proposal fake"})
+        self.assertEqual(r.status_code, 422)
 
     def test_task_api_create_list_and_state(self):
         c = self.client("sato", "pw-sato")

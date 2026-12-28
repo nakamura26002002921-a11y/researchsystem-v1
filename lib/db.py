@@ -81,6 +81,14 @@ def audit(conn: sqlite3.Connection, actor, action: str, node_ids=()) -> None:
     )
 
 
+def node_origin(conn: sqlite3.Connection, node_id: str) -> str:
+    """版1の理由から、提案由来か人の作成かを導出する。"""
+    row = conn.execute(
+        "SELECT reason FROM node_revisions WHERE node_id=? AND version=1", (node_id,)
+    ).fetchone()
+    return "ai" if row is not None and row["reason"].startswith("proposal ") else "human"
+
+
 def key_to_id(db: Path) -> dict:
     """評価の採点専用: {"owner:import_key": 記録ID}(読み取り専用)。
     権限を見ないので、画面や AI に返す経路では使わない。"""

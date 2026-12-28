@@ -28,7 +28,8 @@ function setTypeLabels(labels) {
 }
 
 function nodeButton(node, onOpen) {
-  const button = el("button", `${node.title} [${typeLabel(node.type)}] ${node.id}`);
+  const origin = node.origin === "ai" ? "AI提案" : "人作成";
+  const button = el("button", `${node.title} [${typeLabel(node.type)}] ${origin} ${node.id}`);
   button.type = "button";
   button.addEventListener("click", () => onOpen(node.id));
   return button;
@@ -57,6 +58,7 @@ function renderNodeDetail(container, node, me, callbacks) {
     ["種類", typeLabel(node.type)],
     ["公開範囲", VISIBILITY_LABELS[node.visibility] || node.visibility],
     ["機密度", node.sensitivity],
+    ["由来", node.origin === "ai" ? "AIの提案から作成" : "人が作成"],
     ["プロジェクト", projectName],
     ["バージョン", node.version],
     ["更新日時", node.updated_at],
@@ -176,6 +178,7 @@ function renderTraceTree(container, entries, onOpen) {
     link.type = "button";
     link.addEventListener("click", () => onOpen(entry.id));
     row.appendChild(link);
+    row.appendChild(el("span", entry.origin === "ai" ? " AI提案" : " 人作成"));
     row.appendChild(el("span", entry.id, "node-id"));
     container.appendChild(row);
   }

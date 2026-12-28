@@ -14,7 +14,7 @@ from lib.access import (
     visible_row,
 )
 from lib.config import SENSITIVITIES, VISIBILITIES, load_schema
-from lib.db import audit, new_id, now
+from lib.db import audit, new_id, node_origin, now
 
 MAX_SEARCH = 20
 
@@ -41,8 +41,9 @@ def create_node(conn, actor: Actor, *, type: str, title: str, body: str = "", pr
         )
     except sqlite3.IntegrityError as exc:
         raise LGError("制約違反です(import_key の重複など)") from exc
-    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone())
+    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone(), conn)
     _save_revision(conn, actor, node, reason)
+    node["origin"] = node_origin(conn, node_id)
     audit(conn, actor, "create_node", [node_id])
     return node
 
@@ -50,7 +51,7 @@ def create_node(conn, actor: Actor, *, type: str, title: str, body: str = "", pr
 def get_node(conn, actor: Actor, node_id: str) -> dict:
     row = visible_row(conn, actor, node_id)
     audit(conn, actor, "get_node", [node_id])
-    return node_dict(row)
+    return node_dict(row, conn)
 
 
 def update_node(conn, actor: Actor, node_id: str, *, version: int, title=None, body=None,
@@ -85,7 +86,7 @@ def update_node(conn, actor: Actor, node_id: str, *, version: int, title=None, b
     )
     if cur.rowcount != 1:  # 読み取り後に別の接続が同じ版を更新した
         raise LGError("バージョンが競合しています。再読み込みしてやり直してください", 409)
-    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone())
+    node = node_dict(conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone(), conn)
     _save_revision(conn, actor, node, reason)
     audit(conn, actor, "update_node", [node_id])
     return node
@@ -109,7 +110,7 @@ def find_by_import_key(conn, actor: Actor, owner_id: int, key: str) -> dict | No
         "SELECT * FROM nodes WHERE owner_id=? AND json_extract(attrs_json,'$.import_key')=?",
         (owner_id, key),
     ).fetchone()
-    return node_dict(row) if row is not None and can_view(conn, actor, row) else None
+    return node_dict(row, conn) if row is not None and can_view(conn, actor, row) else None
 
 
 def last_edit_by_import(conn, node_id: str) -> bool:
@@ -134,7 +135,7 @@ def search(conn, actor: Actor, q: str, *, type: str | None = None, project_id=No
         if (type and row["type"] != type) or (project_id is not None and row["project_id"] != project_id):
             continue
         rank = h["rank"] if h["rank"] is not None else float("inf")
-        found.append(((-len(h["words"]), rank, h["rowid"]), node_dict(row)))
+        found.append(((-len(h["words"]), rank, h["rowid"]), node_dict(row, conn)))
     found.sort(key=lambda item: item[0])
     result = [n for _, n in found[: min(limit, MAX_SEARCH)]]
     audit(conn, actor, "search", [n["id"] for n in result])
@@ -165,9 +166,11 @@ def _match_words(conn, words: list[str]) -> dict[str, dict]:
 
 
 # ---------- 共通の部品 ----------
-def node_dict(row) -> dict:
+def node_dict(row, conn: sqlite3.Connection | None = None) -> dict:
     d = dict(row)
     d["attrs"] = json.loads(d.pop("attrs_json"))
+    if conn is not None:
+        d["origin"] = node_origin(conn, d["id"])
     return d
 
 
@@ -181,8 +184,9 @@ def check_fields(visibility: str, sensitivity: str, project_id) -> None:
 
 
 def _save_revision(conn, actor: Actor, node: dict, reason: str) -> None:
+    snapshot = {key: value for key, value in node.items() if key != "origin"}
     conn.execute(
         "INSERT INTO node_revisions VALUES (?,?,?,?,?,?,?)",
-        (node["id"], node["version"], json.dumps(node, ensure_ascii=False),
+        (node["id"], node["version"], json.dumps(snapshot, ensure_ascii=False),
          actor.user_id, now(), reason, actor.channel),
     )

@@ -690,3 +690,18 @@
 
 ### 未解決・未検証
 - 作業4以降のorigin表示、分野評価、バックアップ/復元、最終統合試験は未着手。
+
+## 2026-12-29 Phase 9 作業4: 記録のorigin
+
+### やったこと
+- `node_revisions` の版1 `reason` が `proposal ` で始まるかから、`human` / `ai` の `origin` をサーバーで導出するようにした。
+- originはattrsや改訂スナップショットへ保存せず、後続編集でも版1の判定を維持する。取得・検索・来歴と画面に表示する。
+- 作成時のreasonをWeb/APIや提案payloadから指定できないこと、AI提案由来のoriginが編集後も変わらないことをテストした。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_origin.py` → **11 passed in 3.22s**。
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_origin.py tests/test_search_trace.py tests/test_import_proposals.py tests/test_web.py` → **52 passed中51 passed**。初回はテストの根拠ノードにエッジがなく失敗したため、テストを修正し、上記の再実行で **11 passed** を確認した。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 作業5以降の分野評価、バックアップ/復元、最終統合試験は未着手。
