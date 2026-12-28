@@ -11,16 +11,26 @@ SESSION_DAYS = 7
 _N, _R, _P = 2**14, 8, 1
 
 
-# ---------- パスワード ----------
-def authenticate(conn: sqlite3.Connection, name: str, password: str) -> int | None:
-    row = conn.execute("SELECT id, password_hash FROM users WHERE name = ?", (name,)).fetchone()
-    ok = verify_password(password, row["password_hash"] if row else _DUMMY)
-    return row["id"] if row and ok else None
+def change_password(conn: sqlite3.Connection, user_id: int, current: str, new: str) -> str | None:
+    if len(new) < 8:
+        return "新しいパスワードは8文字以上で指定してください"
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or not verify_password(current, row["password_hash"]):
+        return "現在のパスワードが正しくありません"
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new), user_id))
+    return None
 
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     return f"scrypt${salt.hex()}${_scrypt(password, salt).hex()}"
+
+
+# ---------- パスワード ----------
+def authenticate(conn: sqlite3.Connection, name: str, password: str) -> int | None:
+    row = conn.execute("SELECT id, password_hash FROM users WHERE name = ?", (name,)).fetchone()
+    ok = verify_password(password, row["password_hash"] if row else _DUMMY)
+    return row["id"] if row and ok else None
 
 
 def verify_password(password: str, stored: str) -> bool:
@@ -57,6 +67,14 @@ def session_user(conn: sqlite3.Connection, token: str):
 
 def delete_session(conn: sqlite3.Connection, token: str) -> None:
     conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
+
+
+def delete_sessions(conn: sqlite3.Connection, user_id: int, keep_token: str | None = None) -> None:
+    if keep_token:
+        conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?",
+                     (user_id, _digest(keep_token)))
+    else:
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
 def _digest(token: str) -> str:

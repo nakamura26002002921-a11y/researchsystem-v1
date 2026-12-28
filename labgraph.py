@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("seed", run_seed, "架空データを投入する").add_argument("--reset", action="store_true", help="既存DBを作り直す")
     add("serve", run_serve, "Web サーバーを起動する")
     add("mcp", run_mcp, "MCP サーバーを起動する(利用者は LABGRAPH_MCP_USER)")
+    add_admin_commands(sub)
 
     p = add("ask", run_ask, "AI に質問する")
     p.add_argument("--user", required=True)
@@ -63,6 +64,30 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=("standard", "standard2", "heldout", "fresh", "fresh2"),
                    default="standard", help="評価セット(standard / standard2 / heldout / fresh / fresh2)")
     return parser
+
+
+def add_admin_commands(sub) -> None:
+    specs = {
+        "admin-bootstrap": "最初の管理者を作る",
+        "user-add": "利用者を追加する",
+        "user-password": "利用者のパスワードを再設定する",
+        "user-disable": "利用者を無効化する",
+        "project-add": "プロジェクトを作る",
+        "member-add": "プロジェクトに利用者を追加する",
+        "member-remove": "プロジェクトから利用者を外す",
+        "user-list": "利用者一覧を表示する",
+        "project-list": "プロジェクト一覧を表示する",
+    }
+    for name, help_text in specs.items():
+        parser = sub.add_parser(name, help=help_text, description=help_text)
+        parser.set_defaults(handler=run_admin)
+        parser.add_argument("--db")
+        if name != "admin-bootstrap":
+            parser.add_argument("--user", required=True)
+        if name in ("admin-bootstrap", "user-add", "user-password", "user-disable", "member-add", "member-remove"):
+            parser.add_argument("--name", required=True)
+        if name in ("project-add", "member-add", "member-remove"):
+            parser.add_argument("--project", required=True)
 
 
 # ---------- データ操作(全コマンド共通) ----------
@@ -89,6 +114,12 @@ def run_mcp(args) -> int:
     from features import mcp_server
     mcp_server.main()
     return 0
+
+
+def run_admin(args) -> int:
+    from features import admin
+    return admin.main(args.command, getattr(args, "user", None), getattr(args, "name", None),
+                      getattr(args, "project", None), args.db)
 
 
 def run_ask(args) -> int:

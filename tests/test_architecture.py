@@ -14,11 +14,11 @@ SQL_ALLOWED = {"features.seed"}
 LAYERS = [
     ["lib.config", "lib.db"],
     ["lib.access", "lib.auth"],
-    ["lib.nodes", "lib.graph"],
+    ["lib.nodes", "lib.graph", "lib.admin"],
     ["lib.proposals"],
     ["lib.importer"],
     ["features.commands", "features.llm", "features.agent_tools", "features.agent_evidence", "features.agent_format", "features.agent_prefetch", "features.web_models",
-     "features.eval_questions", "features.eval_report", "features.seed"],
+     "features.eval_questions", "features.eval_report", "features.seed", "features.admin", "features.web_auth"],
     ["features.agent", "features.mcp_server", "features.web_startup"],
     ["features.web", "features.evaluate"],
     ["labgraph"],
