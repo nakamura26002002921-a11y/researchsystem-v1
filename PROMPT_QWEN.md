@@ -7,25 +7,44 @@
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- トップダウンの条件は定義・テスト化し、コードも適合済み(`AGENTS.md`、`docs/ARCHITECTURE.md`)。**作り直さない。**
-- 実 LLM(`qwen2.5:7b`)の根拠の再現率は 0%。モデルは検索を1回するだけで、来歴をたどらない。
-- モック評価の再現率は実行ごとに 100% か 88%(Q8 だけ)になる。今回の変更前からの揺れで、退行ではない。
+- 根拠の添付(`features/agent_evidence.py`)は実装済み。作り直さない。
+- 実 LLM(`qwen2.5:7b`)の再現率は 0% → **31%**。誤引用 0、記録なし 2/2。
+- 残る失敗: Q2/Q6 は記録名をそのまま来歴ツールの `id` に渡した。Q7/Q8 はツールを呼ばずに答えた。
+- 利用者の希望: ローカル LLM に加えて OpenRouter の無料モデルでも動かしたい。
 
 ### 制約
-- サーバーが共用の場合、操作してよいのはこのリポジトリの Compose のサービスだけ。GPU を使う前に空き 6000 MiB 以上と他の計算プロセスが無いことを確認し、終わったら `ollama` を止めて app をモックに戻す。
-- 権限判定・ネットワーク分離は緩めない。`.env` を表示・編集・コミットしない。`git push` と `sudo` はしない。
-- `features/eval_questions.py` の質問と正解、モデルは変えない。特定の質問や記録に合わせた調整はしない。
+- この章は以降の章より優先する。
+- **外部通信の例外(利用者が承認)**: `openrouter` profile を明示して起動した場合だけ、中継サービス経由で `openrouter.ai` に送ってよい。既定の起動では外部へ通信しない。`app` のネットワークは `internal` のまま。`assert_private_url` は変えない。
+- OpenRouter に送ってよいのは `seed/` の架空データだけ。実データのある DB では使わない。
+- API キーを要求・表示・ファイルに保存しない。`.env` を開かない。`git push` と `sudo` はしない。
+- サーバーが共用の場合、操作してよいのはこのリポジトリの Compose のサービスだけ。
+- 評価の質問と正解は変えない。特定の質問や記録に合わせた調整はしない。
 - コードの追加は `docs/ADDING_CODE.md` に従う。`tests/test_architecture.py` の条件は変えない。
 
-### 今回の作業: 検索結果に根拠を添える
-- `features/agent.py` は 200 行の上限に近いので、処理は新しい `features/agent_evidence.py` に書き、`LAYERS` の部品の行に登録する。コマンドの呼び出し関数は引数で受け取る。
-- `search_nodes` が成功したら、上位3件について `trace`(why、depth 2、channel=agent)を呼び、到達した記録の `id` `title` `type` `via` `from` だけ(本文なし、重複なし)をツール結果に `related` として添える。`result` の形は変えない。`related` の ID も引用の検証と `source_ids` に含める。
-- 検索が0件のときだけ、数字と英字の境目に空白を入れて1回だけ検索し直す(`330K` → `330 K`)。
-- テスト: `related` に根拠が入る、権限外の記録(canary)が入らない、引用が検証を通る、`330K` で見つかる。
-- 実 LLM(Ollama)が使える場合だけ、`docker compose build app` の後に `labgraph.py eval --trace` を1回実行し、前の 0% と比べて `docs/EVALUATION.md` に書く。使えなければ「未検証」と書く。低くても追加の調整はしない。
+### 作業1: OpenRouter への中継
+- `docker-compose.yml` に `llm-egress` を追加する。`profiles: [openrouter]`、既存の nginx と同じタグ、ネットワークは `internal` と `external`、ポートは公開しない。
+- 設定は `deploy/llm-egress/nginx.conf`。`POST /api/v1/chat/completions` だけを `https://openrouter.ai` に中継し、他は拒否する。TLS 証明書を検証し(`proxy_ssl_verify on`)、SNI と Host を `openrouter.ai` にする。本文と Authorization はログに出さない。
+- 使うときの値: `LLM_MODE=openai`、`LLM_BASE_URL=http://llm-egress:8080/api/v1`、`LLM_MODEL=liquid/lfm-3-1.7b:free`。キーは既存の `LLM_API_KEY`。`.env.example` にコメントで例を書く。
+- 無料枠は 1分20回・1日50回。環境変数 `LLM_MIN_INTERVAL`(秒、既定 0)で LLM 呼び出しの間隔を空けられるようにし、Compose から `app` に渡す。OpenRouter では 3.5。
+- `labgraph.py eval` に `--limit N`(先頭 N 問だけ)を追加し、結果の JSON に問数を残す。
+- エラー時は、キーを含めずに HTTP の状態コードを stderr に出す(429 と 401 を区別できるように)。
+- テスト: `app` は `internal` だけ、`llm-egress` は profile 指定でポート公開なし、間隔と `--limit` が効く。
+- `AGENTS.md`、`README.md`、`docs/SECURITY.md` に例外と使い方を書く。無料モデルは送った内容が保存・学習に使われ得ることも書く。
+
+### 作業2: ツール呼び出しの失敗を減らす
+- `features/agent.py` は 197 行(上限 200)。先に `_truncate`、`collect_node_ids`、`NODE_ID` を新しい `features/agent_format.py`(部品の行に登録)へ移す。
+- `trace_provenance` の `id` が記録ID(`N-…`)の形でないときは、その文字列で検索し、検索結果と `related` を返す。権限の経路は同じにする。
+- 一度もツールを呼ばずに答えようとしたときは、「先に search_nodes で調べてください」と1回だけ追加して続ける。2回目はそのまま回答にする。往復の上限は変えない。
+- テスト: 上の2つと、権限外の記録(canary)が `related` に入らないこと(前回テスト未追加)。
+
+### 確認
+1. `~/.local/bin/uv run pytest -q` と、モック評価(再現率は 100% か 88%。Q8 の揺れは既知)。
+2. Docker が使える場合: `docker compose --profile openrouter up -d` 後、`app` から中継へキーなしで POST して 401 が返ること、`app` から `https://openrouter.ai` へ直接は届かないことを確認し、`llm-egress` を止める。
+3. `qwen2.5:7b` が `models/ollama` にあり GPU の空きが 6000 MiB 以上なら、`docker compose build app` の後に `eval --trace` を1回実行し、31% と比べて `docs/EVALUATION.md` に書く。`docker compose cp` で `trace-eval-latest.json` を取り出し、終わったら `ollama` を止めてモックに戻す。条件を満たさなければ「未検証」と書く。
+4. OpenRouter での評価はキーが必要なので実行しない(利用者が行う)。手順を `docs/VERIFY.md` に書く。
 
 ### 完了したら
-pytest の実際の出力、モックと実 LLM の数値、`git log --oneline -3` を示し、`docs/PROGRESS.md` に追記して**停止**する。
+pytest の実際の出力、評価の数値、`git log --oneline -3` を示し、`docs/PROGRESS.md` に追記して**停止**する。
 
 ## 1. 背景と目的
 
