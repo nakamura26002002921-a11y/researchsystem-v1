@@ -59,8 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--trace", action="store_true", help="ツールの入出力も記録する")
     p.add_argument("--commit", default="unknown", help="--trace 用: Git コミット番号")
     p.add_argument("--limit", type=int, help="先頭から実行する質問数")
-    p.add_argument("--set", dest="question_set", choices=("standard", "heldout"), default="standard",
-                   help="評価セット(standard / heldout)")
+    p.add_argument("--set", dest="question_set", choices=("standard", "standard2", "heldout", "fresh"),
+                   default="standard", help="評価セット(standard / standard2 / heldout / fresh)")
     return parser
 
 
