@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""LabGraph の入口はこのファイルだけ。コードを読むときはここから。
+
+    python3 labgraph.py --help                     コマンド一覧
+    python3 labgraph.py <コマンド> --help          引数
+    python3 labgraph.py search --user sato --q E2  実行例
+
+コマンドは2種類。
+  データ操作 : features/commands.py の表にある。結果は JSON 1つ。
+  アプリ機能 : このファイルの run_xxx → features/xxx.py
+"""
+
+
+import argparse
+import json
+import sys
+
+from features.commands import COMMANDS, execute, is_error
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.handler(args)
+
+
+# ---------- 引数の定義 ----------
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="LabGraph: 研究室の知識グラフ")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="コマンド")
+
+    def add(name, handler, help_text):
+        p = sub.add_parser(name, help=help_text, description=help_text)
+        p.set_defaults(handler=handler)
+        return p
+
+    for name, command in COMMANDS.items():
+        p = add(name, run_data, command.help)
+        p.add_argument("--user", required=True)
+        p.add_argument("--channel", default="cli", help="web / agent / mcp / cli / import")
+        p.add_argument("--db")
+        p.add_argument("--json", help="引数をまとめた JSON(個別フラグより優先)")
+        for param in command.params:
+            p.add_argument(f"--{param.replace('_', '-')}", dest=param)
+
+    add("seed", run_seed, "架空データを投入する").add_argument("--reset", action="store_true", help="既存DBを作り直す")
+    add("serve", run_serve, "Web サーバーを起動する")
+    add("mcp", run_mcp, "MCP サーバーを起動する(利用者は LABGRAPH_MCP_USER)")
+
+    p = add("ask", run_ask, "AI に質問する")
+    p.add_argument("--user", required=True)
+    p.add_argument("--workflow", required=True)
+    p.add_argument("--question", help="省略時は標準入力の JSON {question, history}")
+
+    p = add("eval", run_eval, "質問10問で評価する")
+    p.add_argument("--user", default="suzuki")
+    p.add_argument("--workflow", default="explain_decision")
+    p.add_argument("--db")
+    p.add_argument("--out", help="結果 JSON の保存先")
+    p.add_argument("--trace", action="store_true", help="ツールの入出力も記録する")
+    p.add_argument("--commit", default="unknown", help="--trace 用: Git コミット番号")
+    return parser
+
+
+# ---------- データ操作(全コマンド共通) ----------
+def run_data(args) -> int:
+    flags = {name: getattr(args, name) for name in COMMANDS[args.command].params if getattr(args, name) is not None}
+    result = execute(args.command, args.user, args.json, flags=flags, channel=args.channel, db=args.db)
+    print(json.dumps(result, ensure_ascii=False))
+    return 1 if is_error(result) else 0
+
+
+# ---------- アプリ機能(重いライブラリは使うときだけ読み込む) ----------
+def run_seed(args) -> int:
+    from features import seed
+    return seed.main(args.reset)
+
+
+def run_serve(args) -> int:
+    from features import web
+    web.main()
+    return 0
+
+
+def run_mcp(args) -> int:
+    from features import mcp_server
+    mcp_server.main()
+    return 0
+
+
+def run_ask(args) -> int:
+    from features import agent
+    payload = {"question": args.question} if args.question else json.load(sys.stdin)
+    result = agent.ask(args.user, args.workflow, payload.get("question", ""), payload.get("history"))
+    print(json.dumps(result, ensure_ascii=False))
+    return 1 if is_error(result) else 0
+
+
+def run_eval(args) -> int:
+    from features import evaluate
+    return evaluate.run(args.user, args.workflow, args.db, args.out, args.trace, args.commit)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

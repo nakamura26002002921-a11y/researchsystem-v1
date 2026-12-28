@@ -1,0 +1,78 @@
+import os
+import json
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
+from pathlib import Path
+
+from tests.base import ROOT, SeededCase
+
+
+class EvaluationCase(SeededCase):
+    def test_mock_evaluation_resolves_all_keys_and_has_no_errors(self):
+        sys.path.insert(0, str(ROOT))
+        from features.evaluate import QUESTIONS, key_to_id
+
+        mapping = key_to_id(Path(self.db))
+        for question in QUESTIONS:
+            for key in question["expect"]:
+                self.assertIn(key, mapping)
+        environment = os.environ.copy()
+        environment["LABGRAPH_DB"] = self.db
+        environment["LLM_MODE"] = "mock"
+        output_path = Path(self._tmp.name) / "evaluation.json"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", "--user", "suzuki", "--db", self.db, "--out", str(output_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("エラー:", result.stdout)
+        self.assertIn("「記録なし」正解: 2/2", result.stdout)
+        report = json.loads(output_path.read_text(encoding="utf-8"))
+        assert len(report["questions"]) == 10
+        assert report["summary"]["errors"] == 0
+        assert "answer" not in report["questions"][0]
+        assert "モックの数値は LLM の性能ではなく" in report["mock_notice"]
+
+    def test_no_record_error_is_excluded_from_recall_mean(self):
+        import features.evaluate as evaluate
+
+        mapping = evaluate.key_to_id(Path(self.db))
+        questions = [{"q": "記録あり", "expect": ["sato:h1"]},
+                     {"q": "記録なし", "expect": [], "no_record": True}]
+        responses = [({"citations": [mapping["sato:h1"],], "tools": [{"name": "search_nodes"}], "llm_calls": 1}, 0.1),
+                     ({"error": "一時エラー", "tools": [], "llm_calls": 1}, 0.1)]
+        output_path = Path(self._tmp.name) / "error-evaluation.json"
+        with patch.object(evaluate, "QUESTIONS", questions), patch.object(evaluate, "ask", side_effect=responses), redirect_stdout(StringIO()):
+            code = evaluate.run(db=self.db, out=str(output_path))
+        report = json.loads(output_path.read_text(encoding="utf-8"))
+        assert code == 1
+        assert report["summary"]["recall_mean"] == 1.0
+
+    def test_mock_trace_summary_matches_evaluation(self):
+        environment = os.environ.copy()
+        environment.update({"LABGRAPH_DB": self.db, "LLM_MODE": "mock"})
+        eval_path = Path(self._tmp.name) / "evaluation.json"
+        trace_path = Path(self._tmp.name) / "trace.json"
+        common = ["--user", "suzuki", "--workflow", "explain_decision", "--db", self.db]
+        evaluated = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", *common, "--out", str(eval_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        traced = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", "--trace", *common,
+             "--commit", "test-commit", "--out", str(trace_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(evaluated.returncode, 0, evaluated.stdout + evaluated.stderr)
+        self.assertEqual(traced.returncode, 0, traced.stdout + traced.stderr)
+        evaluation = json.loads(eval_path.read_text(encoding="utf-8"))
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        self.assertEqual(trace["git_commit"], "test-commit")
+        self.assertEqual(trace["summary"]["recall_mean"], evaluation["summary"]["recall_mean"])
+        self.assertEqual(trace["summary"]["wrong_citation_count"], evaluation["summary"]["wrong_citation_count"])
+        self.assertEqual(trace["summary"]["no_record_ok"], evaluation["summary"]["no_record_ok"])
+        self.assertEqual([q["recall"] for q in trace["questions"]], [q["recall"] for q in evaluation["questions"]])

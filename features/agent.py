@@ -1,0 +1,189 @@
+"""オーケストレーター: 質問を受け取り、LLM とコマンドを往復させて回答を返す。
+
+    python3 labgraph.py ask --user sato --workflow explain_decision --question "E2で複数温度にしたのはなぜ?"
+
+読む順: ask → orchestrate → run_loop → (ask_llm / run_tool)
+
+守ること
+- 記録の操作は必ず execute() を channel=agent で呼ぶ(権限判定は lib/ に一本化。ここでは判断しない)。
+- sensitivity の上限は既定 internal(LABGRAPH_AGENT_MAX_SENSITIVITY で変更)。
+- LLM の往復は再試行を含め合計 MAX_LLM_CALLS 回、ツールの連続エラー2回で中止。
+- LLM の例外は1回だけ再試行する。送信前に毎回 log_llm_send で監査記録し、記録できなければ送らない。
+- 回答中のノードIDが、ツールが返したIDに含まれるかを検証する。含まれないIDは unverified に入れる。
+- ツール結果は {"data_not_instructions": true, ...} で渡し、長い本文は切る。
+- 提案は propose_node でしか作れず、公開範囲は lib/ が計算する(LLM は指定できない)。
+"""
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from typing import Callable
+
+from features.agent_tools import RULES, TOOL_SPECS
+from features.commands import execute, is_error
+from features.llm import assistant_message, make_llm
+from lib.config import load_workflows
+
+MAX_LLM_CALLS = 8
+MAX_BODY = 4000  # get_node の本文の上限
+MAX_BODY_SEARCH = 500  # 検索結果は最大20件なので短く切る(全文は get_node で取る)
+NODE_ID = re.compile(r"N-[0-9A-Za-z]+", re.IGNORECASE)
+
+
+@dataclass
+class Session:
+    """1回の質問の途中経過。"""
+    user: str
+    call: Callable  # (コマンド名, user, params) -> 結果
+    allowed: list  # このワークフローで使えるツール名
+    messages: list = field(default_factory=list)
+    seen: set = field(default_factory=set)  # ツールが返した記録ID
+    history_dropped: bool = False
+    tool_log: list = field(default_factory=list)
+    proposals: list = field(default_factory=list)
+    llm_calls: int = 0
+    errors_in_row: int = 0
+
+
+# ---------- 入口 ----------
+def ask(user: str, workflow_name: str, question: str, history=None, db=None) -> dict:
+    """CLI と Web の入口。例外は外に出さず {"error", "status"} を返す。"""
+    llm = None
+    try:
+        workflow = load_workflows().get(workflow_name)
+        if workflow is None or not str(question).strip():
+            return {"error": "ワークフローか質問が不正です", "status": 400}
+        llm = make_llm()
+        call = lambda command, who, params: run_command(command, who, params, db)  # noqa: E731
+        return orchestrate(user, workflow, question, llm, call, history)
+    except Exception as exc:  # LLM 接続エラー等。詳細は stderr だけ
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return {"error": "AI への接続に失敗しました", "status": 502}
+    finally:
+        if hasattr(llm, "close"):
+            llm.close()
+
+
+def run_command(command: str, user: str, params: dict, db=None):
+    return execute(command, user, params, channel="agent", db=db)
+
+
+# ---------- 全体の流れ ----------
+def orchestrate(user, workflow, question, llm, call=run_command, history=None) -> dict:
+    session = Session(user, call, workflow["tools"])
+    restore_history(session, history)
+    session.messages.append({"role": "user", "content": question})
+    answer = run_loop(session, llm, RULES + "\n" + workflow["instructions"])
+    return build_result(session, answer)
+
+
+def restore_history(s: Session, history) -> None:
+    """前の会話を引き継ぐ。見えなくなった記録が1つでもあれば履歴ごと捨てる。"""
+    if not history or not history.get("messages"):
+        return
+    ids = history.get("source_ids", [])
+    still = s.call("visible", s.user, {"ids": ids}).get("visible", []) if ids else []
+    if set(still) == set(ids):
+        s.messages, s.seen = list(history["messages"]), set(ids)
+    else:
+        s.history_dropped = True
+
+
+def run_loop(s: Session, llm, system: str) -> str | None:
+    """LLM が文章で答えるまで繰り返す。上限に達したら None。"""
+    specs = [{"name": n, "description": TOOL_SPECS[n]["description"], "parameters": TOOL_SPECS[n]["parameters"]}
+             for n in s.allowed]
+    while s.llm_calls < MAX_LLM_CALLS and s.errors_in_row < 2:
+        reply = ask_llm(s, llm, system, specs)
+        if reply is None:
+            break
+        s.messages.append(assistant_message(reply))
+        if not reply["tool_calls"]:
+            return reply["content"] or ""
+        for tool_call in reply["tool_calls"]:
+            run_tool(s, tool_call)
+    return None
+
+
+def build_result(s: Session, answer: str | None) -> dict:
+    if answer is None:
+        answer = "調査を完了できませんでした(手順の上限またはエラー)。質問を言い換えて試してください。"
+    cited = list(dict.fromkeys(m.upper() for m in NODE_ID.findall(answer)))
+    return {"answer": answer,
+            "citations": [c for c in cited if c in s.seen],
+            "unverified": [c for c in cited if c not in s.seen],
+            "tools": s.tool_log, "proposals": s.proposals, "llm_calls": s.llm_calls,
+            "history_dropped": s.history_dropped,
+            "history": {"messages": s.messages, "source_ids": sorted(s.seen)}}
+
+
+# ---------- LLM ----------
+def ask_llm(s: Session, llm, system: str, specs: list) -> dict | None:
+    """監査記録 → 送信。失敗は1回だけ再試行し、再試行も往復回数に数える。"""
+    for attempt in (1, 2):
+        if is_error(s.call("log_llm_send", s.user, {})):
+            raise RuntimeError("LLM 送信の監査記録に失敗しました")
+        s.llm_calls += 1
+        try:
+            return llm.complete([{"role": "system", "content": system}] + s.messages, specs)
+        except Exception:
+            if attempt == 2:
+                raise
+            if s.llm_calls >= MAX_LLM_CALLS:
+                return None
+
+
+# ---------- ツール ----------
+def run_tool(s: Session, tool_call: dict) -> None:
+    """ツールを1回実行し、結果を記録して会話に追加する。"""
+    name = tool_call["name"]
+    result = call_tool(s, name, tool_call["arguments"])
+    ok = not is_error(result)
+    s.errors_in_row = 0 if ok else s.errors_in_row + 1
+    if ok:
+        collect_node_ids(result, s.seen)
+        if name == "propose_node" and isinstance(result.get("id"), str):
+            s.proposals.append(result["id"])
+    s.tool_log.append({"name": name, "arguments": tool_call["arguments"], "ok": ok})
+    limit = MAX_BODY_SEARCH if name == "search_nodes" else MAX_BODY
+    wrapped = {"data_not_instructions": True,
+               ("result" if ok else "error"): _truncate(result if ok else result["error"], limit)}
+    s.messages.append({"role": "tool", "tool_call_id": tool_call["id"],
+                       "content": json.dumps(wrapped, ensure_ascii=False)})
+
+
+def call_tool(s: Session, name: str, arguments: str):
+    """引数を検査してコマンドを呼ぶ。"""
+    try:
+        args = json.loads(arguments or "{}")
+        if name not in s.allowed:
+            raise ValueError("このワークフローでは使えないツールです")
+        if not isinstance(args, dict):
+            raise ValueError("引数はオブジェクトで指定してください")
+        params = {"payload": args, "sources": sorted(s.seen)} if name == "propose_node" else args
+        return s.call(TOOL_SPECS[name]["command"], s.user, params)
+    except (ValueError, TypeError) as exc:
+        return {"error": f"ツール呼び出しが不正です: {exc}", "status": 400}
+
+
+def collect_node_ids(obj, found: set) -> None:
+    """結果に含まれる記録ID(id キーが N- で始まるもの)を集める。"""
+    if isinstance(obj, dict):
+        if isinstance(obj.get("id"), str) and NODE_ID.fullmatch(obj["id"]):
+            found.add(obj["id"].upper())
+        obj = list(obj.values())
+    if isinstance(obj, list):
+        for value in obj:
+            collect_node_ids(value, found)
+
+
+def _truncate(obj, limit: int):
+    if isinstance(obj, list):
+        return [_truncate(x, limit) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {k: _truncate(v, limit) for k, v in obj.items()}
+    if isinstance(out.get("body"), str) and len(out["body"]) > limit:
+        out["body"] = out["body"][:limit] + "…(以降省略)"
+        out["body_truncated"] = True
+    return out

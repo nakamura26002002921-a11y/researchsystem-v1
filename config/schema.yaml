@@ -1,0 +1,45 @@
+# ノード型とエッジ型の定義。起動時に検証する。
+# 型やエッジの追加はこのファイルへの追記だけでよい(コード変更不要)。
+# エッジの向き: 新しいもの/依存する側(src) → 根拠/依存される側(dst)
+# src / dst の "*" は任意のノード型を意味する。
+node_types:
+  - theme
+  - hypothesis
+  - discussion
+  - experiment
+  - result
+  - decision
+  - note
+  - paper
+
+edge_types:
+  part_of:
+    src: ["*"]
+    dst: ["theme"]
+  tests:
+    src: ["experiment"]
+    dst: ["hypothesis"]
+  output_of:
+    src: ["result"]
+    dst: ["experiment"]
+  supports:
+    src: ["result"]
+    dst: ["hypothesis"]
+  refutes:
+    src: ["result"]
+    dst: ["hypothesis"]
+  revises:
+    src: ["hypothesis"]
+    dst: ["hypothesis"]
+  based_on:
+    src: ["decision"]
+    dst: ["result", "discussion", "paper", "note"]
+  follows:
+    src: ["experiment"]
+    dst: ["decision"]
+  discusses:
+    src: ["discussion"]
+    dst: ["*"]
+  cites:
+    src: ["*"]
+    dst: ["paper"]

@@ -1,0 +1,102 @@
+# LabGraph
+
+研究室の記録を、権限付きの知識グラフとして扱う PoC です。データは架空の分子動力学研究室を使います。
+
+## 管理者向けの起動
+
+### ローカル起動
+
+```bash
+cd /Users/nakamuramashinnnosuke/Developments/lg
+~/.local/bin/uv sync
+[ -f .env ] || cp .env.example .env
+# .env に LABGRAPH_INITIAL_PASSWORD_SATO、SUZUKI、TANAKA を設定
+~/.local/bin/uv run python labgraph.py seed --reset
+~/.local/bin/uv run python labgraph.py serve
+```
+
+ブラウザで http://127.0.0.1:8000/ を開きます。テストは `~/.local/bin/uv run pytest -q` で実行します。
+
+### Docker Compose
+
+`.env` に初期パスワードを設定してから実行します。モック構成なら GPU は不要です。
+
+```bash
+[ -f .env ] || cp .env.example .env
+docker compose up -d
+```
+
+GPU とローカル vLLM を使う場合は、モデルを `models/` に置き、`.env` で `LLM_MODE=openai`、`VLLM_IMAGE_TAG`、`LLM_MODEL_DIR`、パーサを設定します。Compose 内の接続先は `LLM_BASE_URL=http://llm:8000/v1` としてください。
+
+```bash
+docker compose --profile gpu up -d
+```
+
+管理機で `sh deploy/package_offline.sh` を実行すると、イメージを `offline-package/` に保存できます。GPU 用の `vllm.tar` は、管理機の `.env` に `VLLM_IMAGE_TAG` を設定した場合だけ作成されます。重みと `.env` は梱包に含まれません。研究室側では次のコマンドで受け取ったイメージを読み込みます。
+
+```bash
+cd offline-package
+docker load -i labgraph-app.tar
+docker load -i nginx.tar
+[ -f .env ] || cp .env.example .env
+# .env に初期パスワードを設定
+docker compose up -d
+```
+
+GPU を使う場合は、モデルの重みを `models/` にコピーし、vLLM のイメージも読み込んで GPU profile で起動します。
+
+```bash
+docker load -i vllm.tar
+docker compose --profile gpu up -d
+```
+
+GPU 評価の結果はコンテナ内のボリュームに保存されます。ホストへ取り出す場合は `docker compose cp app:/app/data/evaluation-gpu.json ./evaluation-gpu.json` を実行します。実機でのツール呼び出し、評価、結果の取り出し、MCP 接続は [docs/VERIFY.md](docs/VERIFY.md) の順に確認してください。
+
+### MCP
+
+MCP は検索・取得・来歴だけを提供します。利用者を環境変数で固定します。
+
+```bash
+LABGRAPH_MCP_USER=suzuki ~/.local/bin/uv run python labgraph.py mcp
+```
+
+Claude Desktop などの設定例です。
+
+```json
+{"mcpServers":{"labgraph":{"command":"/Users/nakamuramashinnnosuke/Developments/lg/.venv/bin/python","args":["/Users/nakamuramashinnnosuke/Developments/lg/labgraph.py","mcp"],"env":{"LABGRAPH_MCP_USER":"suzuki"}}}}
+```
+
+## コードの読み方
+
+入口は `labgraph.py` の1つです。`python3 labgraph.py --help` でコマンド一覧が出ます。上から順に読めます。
+
+| 知りたいこと | 読む場所 |
+|---|---|
+| コマンドの振り分け | `labgraph.py` |
+| データ操作の一覧と実行(1回=1トランザクション) | `features/commands.py` の `COMMANDS` と `execute()` |
+| AI の処理の流れ | `features/agent.py` の `ask` → `orchestrate` → `run_loop` |
+| Web / MCP / seed / 評価 | `features/web.py` `mcp_server.py` `seed.py` `evaluate.py` |
+| 記録・来歴・提案の中身 | `lib/nodes.py` `graph.py` `proposals.py` |
+| 誰が何を見られるか | `lib/access.py` |
+
+ファイルの依存の向きや関数の並び順のルールは [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、追加の手順は [docs/ADDING_CODE.md](docs/ADDING_CODE.md) にあります。
+
+## 利用者向けの使い方
+
+1. 管理者から受け取ったアドレスをブラウザで開き、自分のユーザー名とパスワードでログインします。
+2. 検索欄に `E2 複数温度` のような短い語を入力し、結果を選びます。
+3. 記録の来歴で、決定・議論・実験・結果のつながりを確認します。
+4. チャットで質問すると、画面に表示できる記録だけを根拠に回答します。回答の下にある「根拠」の ID を押すと記録が開きます。
+5. 次の実験を提案するワークフローでは承認待ちの提案が作られます。内容と公開範囲を確認してから承認または却下します。
+
+## 5 分デモ
+
+1. `suzuki` でログインし、質問例「E2で複数温度にしたのはなぜ?」をクリックします。
+2. 回答の DEC と R1 の引用 ID を開き、来歴ツリーで決定の根拠を確認します。
+3. ワークフロー「次の実験を提案」を選び、E2 の次の実験を質問します。
+4. 承認待ち一覧で、公開範囲と `follows` のリンク先を確認します。
+5. 提案を承認し、作成された記録を検索します。別タブで `tanaka` に切り替え、権限外の canary 記録が検索結果に出ないことを確認します。
+
+## セキュリティの確認
+
+制約と未検証項目は [docs/SECURITY.md](docs/SECURITY.md)、評価手順は [docs/EVALUATION.md](docs/EVALUATION.md)、実機確認の順序は [docs/VERIFY.md](docs/VERIFY.md) にあります。

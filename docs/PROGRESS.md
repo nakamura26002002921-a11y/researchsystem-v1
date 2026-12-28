@@ -1,0 +1,362 @@
+# 進捗記録
+
+## 2026-12-27 引き継ぎ作業(PROMPT_QWEN.md「0. 現在の状況と今回の作業」)
+
+### やったこと
+- 作業1: `git init -b main` + ローカル git 設定 + 初期コミット。`~/.local/bin/uv sync` 成功。
+  `~/.local/bin/uv run pytest -q` → **51 passed, 144 subtests passed(スキップ0)**。実装側の修正は不要だった。`uv.lock` をコミット。
+- 作業2: `tests/test_concurrency.py` を追加(A: 同じ version への編集 / B-1: 承認後の却下 / B-2: 却下後の承認)。
+  修正前の実行で **A と B-1 が失敗(LGError not raised)、B-2 は成功** を確認してから `lib/ops.py` を修正。
+  - `update_node`: `UPDATE ... WHERE id=? AND version=?` にし、rowcount≠1 なら改訂・監査ログを書く前に 409。
+  - `decide_proposal` の却下: `UPDATE ... WHERE id=? AND status='pending'` にし、rowcount≠1 なら「この提案は決定済みです」。
+  - ロックファイル・サーバー側ロックは追加していない。
+- 作業3: `.env` を作成(コミットしない)。`tools/seed.py --reset`(30ノード・42エッジ)→ `web/server.py` を起動し、内蔵ブラウザで確認。
+
+### ブラウザ確認の結果(すべて実施)
+- ログイン失敗 → 「ユーザー名またはパスワードが正しくありません」表示。sato でログイン成功。
+- 質問例クリック → AIに質問画面へ遷移、根拠ID付き回答、「モックモード」表示あり。
+- 「E2で複数温度にしたのはなぜ?」→ DEC(N-4FDF25)・R1(N-40E788)等が根拠に出て、IDクリックで記録が開く。
+- ワークフロー「次の実験を提案」→ 提案が承認待ちに表示。公開範囲(自分のみ / internal)とつながる先(follows → N-4FDF25)が表示される。
+  承認 → 記録 N-C34E42 が作成され検索に出る。2件目の提案を却下 → 記録は作られない(検索結果は承認済みの1件のみ)。
+- sato で CANARY-PRIVATE-001(N-9E16E4)を検索・表示 → ログアウト → tanaka でログイン →
+  DOM全体に CANARY / N-9E16E4 / 私的ノート / sato / 承認済みノードの残存なし。「戻る」でも出ない(SPAのためアプリ前の空白ページに戻るだけ)。
+- tanaka で CANARY 検索 → 「一致する記録はありませんでした」。私的ノートも出ない。
+- 別タブで sato に切り替え → 古いタブ(tanaka)は focus / visibilitychange 時の `/api/me` 再確認で再読み込みされる。
+  内蔵ブラウザのタブ切り替えでは focus イベントが自動発火しなかったため、`window.dispatchEvent(new Event('focus'))` で発火させて確認した(ハンドラの動作は確認済み。実ブラウザのイベント発火自体は未検証)。
+- コンソールエラーなし。ブラウザ確認で不具合は見つからず、web 側の変更なし。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv sync` → 成功(fastapi・uvicorn・openai・pytest 等を導入)
+- `~/.local/bin/uv run pytest tests/test_concurrency.py -q`(修正前)→ 2 failed, 1 passed
+- `~/.local/bin/uv run pytest -q`(修正後・最終)→ **54 passed, 144 subtests passed**
+
+### 未解決・未検証
+- 実LLM接続(`LLM_MODE=openai`)/ MCP サーバー / Docker は未着手(今回の作業外)。
+- 別タブ切り替えの「実ブラウザでの focus イベント自動発火」は内蔵ブラウザの制約で未検証(上記)。
+
+## 2026-12-27 引き継ぎ(2回目): 作業Aの仕上げ(作業1〜3)
+
+### やったこと
+- 作業1(開始前の確認): `git status` → 未コミットは `PROMPT_QWEN.md` のみ(破棄せず保持)。
+  ポート 8000 にサーバーは無し。`~/.local/bin/uv run pytest -q` → **67 passed, 144 subtests passed**。
+  作業Aの6項目(コミット `8d2c668`〜`dfbcb72`)は実装済みのためやり直していない。
+  - A1: 提案一覧にリンク先の題名(表示のみ・非保存) / A5: import_key 省略時は保持
+  - A2: LLM送信前の監査記録(tools/log_llm_send.py) / A3: LLM例外は1回再試行・2連続失敗で502
+  - A4: 起動時の確認(初期パスワード未設定・外部LLM接続先は拒否、restricted 緩和は警告)
+  - A6: A5テストを config/ 一時コピー+LABGRAPH_CONFIG_DIR 方式に書き換え
+- 作業2(StartupChecks の単独実行): `tests/test_web.py` の `StartupChecks.check` を修正。
+  テスト用初期パスワード3つ(`tests.base.PASSWORDS`)を先に設定し `overrides` を重ねる。
+  さらに `lib.config.ROOT` を `.env` の無い一時ディレクトリに差し替えて `check_startup` を呼ぶ
+  (`web.server` の import は本来の ROOT で先に行う。StaticFiles の mount があるため)。
+  `check_startup` と `.env` は変更していない。
+  - 修正前の再現: パスワード環境変数を消し `lib.config.ROOT` を空ディレクトリにした状態で
+    `pytest tests/test_web.py -k StartupChecks` → 指示どおり `test_private_llm_address_is_allowed` と
+    `test_restricted_agent_cap_warns` の2件が「初期パスワードが未設定」の SystemExit で失敗。
+  - 修正後: 同じ条件で **4 passed**、通常条件でも **4 passed**。全体で **67 passed, 144 subtests passed**。
+- 作業3(A-1 のブラウザ確認): サーバーを起動し直し、内蔵ブラウザで suzuki がログイン →
+  ワークフロー「次の実験を提案」で「E2 の次の実験を提案して」を送信 → 提案 P-4D7680 が作成され、
+  承認待ちに「つながる先: **follows → DEC 決定: 複数温度・反復3本に変更 (N-4FDF25)**」と
+  題名+ID が表示されることを確認(スクリーンショット取得・コンソールエラーなし)。
+  公開範囲「自分のみ / internal」も表示。確認後サーバーは停止(ポート 8000 解放済み)。
+  提案 P-4D7680 は承認せず pending のまま残した(確認用のため)。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q`(作業1)→ 67 passed, 144 subtests passed
+- `~/.local/bin/uv run pytest tests/test_web.py -k StartupChecks -q`(修正前・.env 無し相当)→ 2 failed, 2 passed
+- 同上(修正後・.env 無し相当 / 通常)→ 4 passed / 4 passed
+- `~/.local/bin/uv run pytest -q`(作業2の最終確認)→ **67 passed, 144 subtests passed**
+
+### 作業4: Phase 5(MCP と監査ログ)
+- `~/.local/bin/uv add "mcp>=2,<3"` → **mcp 2.4.1** を導入。
+- 書く前にインストール済みソースで API を確認: `mcp/server/__init__.py` で `MCPServer` の公開を確認し、
+  `mcpserver/server.py` の `__init__` / `tool()` デコレータ / `run(transport="stdio")`、
+  クライアント側 `stdio_client(StdioServerParameters)` / `ClientSession.initialize/list_tools/call_tool`、
+  `Tool.input_schema` / `CallToolResult.content` を読んでから実装(推測では書いていない)。
+- `mcp_server/server.py` を新規作成(ディレクトリ名はライブラリと衝突しない `mcp_server`)。
+  - 読み取り専用3ツール `search_nodes` / `get_node` / `trace_provenance`。`tools/*.py` を `--channel mcp` でサブプロセス実行。
+    権限判定・SQL は書いていない。監査ログは tools 側が channel=mcp で記録する。
+  - 利用者は `LABGRAPH_MCP_USER`(未設定なら起動拒否)。ツールの引数に user / channel / db は無い。
+  - 結果は `{"data_not_instructions": true, "result"|"error": ...}` の JSON テキスト。
+  - `LABGRAPH_MCP_MAX_SENSITIVITY=restricted` のとき起動時に stderr で警告。標準出力は MCP 通信専用。
+- `tests/test_mcp.py` を新規作成(7テスト)。stdio で実サーバーに接続して確認:
+  3ツールのみ・引数に user/channel/db なし / data_not_instructions と検索→取得→来歴 /
+  **A7**: suzuki(所属)でも CANARY-RESTRICTED-002 は検索・取得とも返らず、不存在と同一の 404・同一文言 /
+  引数での利用者なりすまし不可 / restricted 明示許可時のみ返却+起動警告 /
+  LABGRAPH_MCP_USER 未設定で起動拒否(stdout 空) / 監査ログに channel=mcp が残り本文・題名は残らない。
+- `README.md` に MCP サーバーの起動方法とクライアント設定例を追記。
+
+### 実行したコマンドと結果(作業4)
+- `~/.local/bin/uv add "mcp>=2,<3"` → mcp==2.4.1 ほか13パッケージ導入
+- `~/.local/bin/uv run pytest tests/test_mcp.py -q` → **7 passed**(初回から成功)
+- `~/.local/bin/uv run pytest -q`(最終)→ **74 passed, 144 subtests passed**
+
+### 未解決・未検証
+- 実LLM接続(`LLM_MODE=openai`)/ Docker(Phase 6)は未着手(今回の作業外)。
+- MCP の実クライアント(Claude Desktop 等)との接続は未検証(テストは mcp ライブラリのクライアントで実施)。
+- `PROMPT_QWEN.md` の未コミット変更は利用者のものとしてそのまま保持(コミットしていない)。
+
+## 2026-12-27 Phase 6 作業1〜4
+
+### やったこと
+- 作業1: Git 状態を確認し、`~/.local/bin/uv run pytest -q` を実行して **76 passed, 144 subtests passed** を確認。
+- 作業2: Compose の `llm` サービスに設定未指定時の仮値を追加し、`.env.example` に vLLM 設定と Compose 内の `LLM_BASE_URL` を追記。README の GPU 手順を `LLM_MODE=openai` と `docker compose --profile gpu up -d` に更新。
+- 作業3: `deploy/evaluate.py` は `LABGRAPH_DB` を子プロセス環境で渡すよう修正。正解を `tanaka:r5` と `suzuki:r2` に修正し、エラー発生時の終了コードを1に変更。シード DB のモック評価テストを追加。
+- 作業4: README に管理者手順、利用者向け手順、5分デモ、MCP 設定を追加。`docs/SECURITY.md` と `docs/EVALUATION.md` を更新。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **78 passed, 144 subtests passed**
+- シード済み一時 DB で `~/.local/bin/uv run python deploy/evaluate.py --user suzuki --db <db>` → **終了コード0、10問成功、再現率100%、誤引用0、「記録なし」2/2**
+- Docker コマンドの有無を確認 → `docker` はこの環境に無く、実コンテナは未検証
+
+### 未解決・未検証
+- Docker Compose の実起動、A8 のコンテナ外部接続確認、GPU/vLLM、実 LLM、実 MCP クライアント、実ブラウザは未検証。
+
+## 2026-12-27 Phase 6 仕上げ
+
+### やったこと
+- 開始前に Git 状態と履歴を確認し、pytest を実行して **78 passed, 144 subtests passed** を確認。
+- `.env.example` の vLLM 設定と Compose 内の `LLM_BASE_URL=http://llm:8000/v1` を確認。
+- `deploy/package_offline.sh` が README.md も梱包するよう修正。
+- README に `docker load -i` の各手順、GPU 用の `vllm.tar` と `docker compose --profile gpu up -d` を追記。
+- README の根拠 ID の説明を実画面の動作に合わせて修正。
+- `docs/SECURITY.md` のブラウザ検証状況を、内蔵ブラウザでの確認結果に合わせて更新。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **78 passed, 144 subtests passed**
+- `grep -n "VLLM\\|LLM_MODEL_DIR\\|llm:8000" .env.example` → 4つの vLLM 設定と Compose 用 URL を確認
+
+### 未解決・未検証
+- Docker Compose の実起動、A8 のコンテナ外部接続確認、GPU/vLLM、実 LLM、実 MCP クライアントは未検証。
+
+## 2026-12-27 Docker 実機確認と HTTP smoke test
+
+### やったこと
+- 作業1: Ubuntu 22.04 x86_64、Docker 29.3.0、Compose v5.1.0 で診断。未起動の原因は `.env` 不在による必須パスワード変数の Compose 展開失敗だった。Docker 権限はサンドボックス外で確認できた。
+- 作業2: `.env.example`、`.gitignore`、`.dockerignore` の不足を補い、ランダムな初期パスワードを `.env` に生成(`600`、値は記録しない)。`docker compose up -d --build` で app/proxy を起動した。
+- 作業3: 標準ライブラリのみの `deploy/smoke.py` を追加。静的ファイル、認証、来歴、チャット引用、CANARY 非表示、Host/Content-Type/Cache-Control/ログアウト/ソース配信ガードを確認する。`tests/test_smoke.py` に空きポートの実サーバー成功と誤パスワード終了コード1のテストを追加した。
+- 作業4: コンテナ内とホスト経由の smoke、A8、restart、`down`(ボリューム削除なし)→`up -d` 後の A9 を実行した。外部接続は失敗し、UI は 200。データとログインは保持された。
+- `.env.example` の inline comment が直接起動テストで値に混入する問題を修正し、設定値とコメントを別行にした。
+
+### 実行したコマンドと結果
+- `docker compose up -d --build` → app/proxy 起動、`127.0.0.1:8080` のみ待受、`curl` は `200`
+- `docker compose exec -T app python deploy/smoke.py` → **全8項目 OK**
+- `$HOME/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:8080` → **全8項目 OK**
+- `sh deploy/check_egress.sh` → 外部接続 **OK(失敗)**、UI **OK(200)**
+- `docker compose restart` → smoke **全8項目 OK**
+- `docker compose down` → `docker compose up -d` → smoke **全8項目 OK**
+- `$HOME/.local/bin/uv run pytest tests/test_smoke.py -q` → **2 passed**
+
+### 未解決・未検証
+- GUI 操作、ネットワーク切断状態での起動、GPU/vLLM、実 LLM、MCP クライアントは未検証。
+
+## 2026-12-27 実機確認前の Mac 準備
+
+### やったこと
+- `.env.example` の実物を確認し、vLLM 設定4項目と Compose 用 URL を確認。`VLLM_IMAGE_TAG` はモデルカードで確認した版を指定する説明に修正。
+- `LLM_MODE=openai` の標準ライブラリ HTTP スタブ結合テストを追加。ツール呼び出し、引用付き回答、履歴、壊れた JSON 引数の正規化、プロキシ無視、302/307 の転送先非到達を確認。
+- シード失敗と例外の再現テストを追加し、DB・WAL・SHM を失敗時に削除するよう修正。`--reset` なしの既存 DB は削除しない。
+- `deploy/evaluate.py` に結果 JSON 保存(`--out` と既定ファイル名)を追加。本文、記録本文、パスワード、API キーは保存しない。評価テストを追加。
+- `docs/VERIFY.md` を作成し、Docker、GPU、MCP の実機確認手順と結果欄を追加。オフライン梱包に `README.md`、`docs/VERIFY.md`、`deploy/check_egress.sh` を含めるよう修正。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **83 passed, 144 subtests passed**
+- `wc -l .env.example` → `28 .env.example`
+- `grep -n "VLLM\\|LLM_MODEL_DIR\\|llm:8000" .env.example` → vLLM 設定4項目と `llm:8000` を確認
+- `git show HEAD:.env.example | grep -c VLLM` → `3`
+- `~/.local/bin/uv run pytest tests/test_llm_openai.py tests/test_seed_failure.py tests/test_evaluate.py -q` → **6 passed**
+
+### 未解決・未検証
+- HTTP スタブは実 LLM や vLLM ではありません。実 LLM、Docker、GPU/vLLM、実 MCP クライアントは未検証です。
+
+## 2026-12-27 VERIFY 手順の修正と評価の小修正
+
+### やったこと
+- `deploy/package_offline.sh` が `VLLM_IMAGE_TAG` の有無と `vllm.tar` の作成結果を表示するよう修正。
+- `README.md` と `docs/VERIFY.md` に GPU 梱包条件、評価 JSON の `docker compose cp`、ツール呼び出し確認、Docker 配布時の MCP 設定を追加。
+- `deploy/evaluate.py` の JSON に質問ごとのツール名と `llm_calls`、ツール呼び出し質問数を追加。
+- 「記録なし」の質問がエラーになった場合、記録あり質問の再現率平均から除外するよう修正。
+- 302 と 307 の両方を確認するテストを追加。シード失敗テストは初期パスワード環境変数を元に戻すよう修正。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **84 passed, 144 subtests passed**
+- `~/.local/bin/uv run pytest tests/test_llm_openai.py tests/test_seed_failure.py tests/test_evaluate.py -q` → **7 passed**
+- `sh -n deploy/package_offline.sh deploy/check_egress.sh` → 成功
+- `git diff --check` → 成功
+
+### 未解決・未検証
+- Docker、GPU/vLLM、実 LLM、実 MCP クライアントは未検証。Docker 経由の MCP 設定は手順を追加しただけで、実機確認はしていません。
+
+## 2026-12-27 オフライン梱包手順の修正
+
+### やったこと
+- `deploy/package_offline.sh` のアプリビルドを `docker build -t labgraph-app:poc .` に変更。Compose の必須環境変数展開を経由しないようにした。
+- 偽 Docker を一時リポジトリで実行する回帰テストを追加。`compose build` を呼ばず、アプリイメージをビルド・保存し、`docs/VERIFY.md` と `deploy/check_egress.sh` を梱包することを確認。
+- README と VERIFY の `.env` コピーを `[ -f .env ] || cp .env.example .env` に変更し、既存設定を上書きしないようにした。
+- VERIFY に梱包・実行機の `uname -m` 確認を追加。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **85 passed, 144 subtests passed**
+- `~/.local/bin/uv run pytest tests/test_package_offline.py -q` → **1 passed**
+- `grep -n "cp \\.env" README.md docs/VERIFY.md` → 6箇所すべて安全な条件付きコピー
+- `sh -n deploy/package_offline.sh deploy/check_egress.sh` → 成功
+- `git diff --check` → 成功
+
+### 未解決・未検証
+- Docker がこの Mac に無いため、実際の `docker build`、Compose 起動、GPU/vLLM、実 LLM、実 MCP クライアントは未検証。
+- 内蔵ブラウザでの focus ハンドラは確認済みですが、別タブ切り替え時の focus イベント自動発火は未検証。
+
+## 2026-12-27 仕上げ作業の再確認
+
+### やったこと
+- `git status` と直近ログを確認し、既存の仕上げ変更が反映済みであることを確認。
+- pytest、`.env.example` の指定 grep、オフライン梱包スクリプトと README の要件を再確認。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **78 passed, 144 subtests passed**
+- `grep -n "VLLM\\|LLM_MODEL_DIR\\|llm:8000" .env.example` → 指定4設定と `llm:8000` を確認
+- `rg` で `README.md` の `docker load -i`、`vllm.tar`、`--profile gpu`、根拠 ID の説明、`docs/SECURITY.md` のブラウザ状況を確認
+
+### 未解決・未検証
+- Docker Compose の実起動、A8 のコンテナ外部接続確認、GPU/vLLM、実 LLM、実 MCP クライアントは未検証。
+
+## 2026-12-27 再開確認
+
+### やったこと
+- `PROMPT_QWEN.md` と進捗、Git 状態を確認。Phase 6 の今回の作業範囲は完了済みで、作業ツリーは clean だった。
+- `uv` の既定キャッシュが読み取り専用だったため、`UV_CACHE_DIR=/tmp/labgraph-uv-cache` を指定して再実行した。
+- サンドボックス内ではローカル HTTP スタブの bind が拒否されたが、サンドボックス外で同じテストを再実行した。
+
+### 実行したコマンドと結果
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q` → **87 passed, 144 subtests passed**
+- `sh -n deploy/package_offline.sh deploy/check_egress.sh` → 成功
+- `git status --short` → 変更なし
+
+### 未解決・未検証
+- これまでの記録どおり、GPU/vLLM、実 LLM、実 MCP クライアント、ネットワーク切断状態での起動、GUI 操作は未検証。
+
+## 2026-12-27 SSH/Docker 環境での A8・A9 再確認
+
+### やったこと
+- 新しい SSH 実行環境で `id` と `docker ps` を確認。`docker` 補助グループが有効で、LabGraph の `app/proxy` と別用途のコンテナが稼働していた。別用途のコンテナは操作していない。
+- `.env` は既存ファイルを保持し、権限を `600` に設定。初期パスワード変数名3つだけを確認し、値は表示していない。
+- `docker compose up -d --build` は新イメージの最終ビルドステップで約1分進まなかったため、稼働中の既存 LabGraph コンテナを維持してビルド処理だけ中断した。その後 `docker compose up -d` で既存イメージから再作成した。
+- A8、A9 を再確認した。`down` には `-v` を付けていない。
+
+### 実行したコマンドと結果
+- `id` / `docker ps` → `docker` グループ有効、LabGraph `app/proxy` は稼働中
+- `docker compose exec -T app python deploy/smoke.py` → **全8項目 OK**
+- `~/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:8080` → **全8項目 OK**
+- `sh deploy/check_egress.sh` → 外部接続は失敗して **OK**、UI は **200**
+- `docker compose restart` 後の smoke → **全8項目 OK**
+- `docker compose down` → `docker compose up -d` 後の smoke → **全8項目 OK**。`app/proxy` は `Up`、待受は `127.0.0.1:8080` のみ
+- `git ls-files | grep -E '(^|/)\.env$|^data/|__pycache__'` → 出力なし
+- `git status --short` → 変更なし(進捗追記前)
+
+### 未解決・未検証
+- ネットワーク切断状態での起動、GUI 操作、GPU/vLLM、実 LLM、実 MCP クライアントは未検証。
+
+## 2026-12-27 PROMPT_QWEN 作業1・2の再確認
+
+### やったこと
+- `AGENTS.md`、`PROMPT_QWEN.md`、`docs/PROGRESS.md`、`docs/DECISIONS.md`、`docs/VERIFY.md`、`docs/EVALUATION.md` を確認した。
+- Git/Docker/MCP/評価関連はすべて追跡済みで、未追跡ファイルはなかった。利用者の `PROMPT_QWEN.md` 変更は保持した。
+- `.gitignore` と `.dockerignore` に `.codex/`、`.aws/`、`.agents/` を追加した。
+- app イメージを plain build で再確認した。Dockerfile 最終 RUN の `chown -R /app` に **108.5秒**かかったが、その後ビルドは成功した。ネットワーク待ちではない。
+- ビルド後に `docker compose up -d` と smoke test を実行した。
+- GPU/ローカル LLM は読み取りだけ調査し、起動・設定変更はしていない。
+
+### 実行したコマンドと結果
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q` → **87 passed, 144 subtests passed**
+- `timeout 900 docker compose build --progress=plain app 2>&1 | tail -30` → **成功**。`RUN useradd ... chown -R /app ...` が108.5秒、イメージ export 完了
+- ビルド後 `docker compose exec -T app python deploy/smoke.py` → **全8項目 OK**
+- ホストから `~/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:8080` → **全8項目 OK**
+- GPU → NVIDIA GeForce RTX 2070、総量8192 MiB、使用124 MiB、空き7655 MiB。compute apps は空
+- `~/models` → `gemma-4-E4B-it-Q4_K_M.gguf`(約4.98 GB)、`qwen2.5-14b-instruct-q5_k_m.gguf`(約10.5 GB、分割ファイルあり)
+- Ollama → `/usr/local/bin/ollama` はあるが、`ollama list` はサーバー未起動エラー。`/api/tags` も応答なし
+- vLLM/Ollama の Docker イメージ → 該当なし
+- `docker compose --profile gpu config` → vLLM は `CONFIGURE_VLLM_TAG` / `CONFIGURE_MODEL_DIR` の未設定プレースホルダー
+
+### 作業2の判断
+- 案A(Compose の vLLM)を推奨する。app と LLM が internal network 内で完結し、ホスト公開や Compose の到達経路変更が不要なため。ただし、利用者がモデルカード対応の固定 vLLM タグ、Hugging Face 形式のモデルディレクトリ、tool/reasoning parser、GPU 使用量を決めるまで起動しない。
+- 案B(Ollama)は現状非推奨。Ollama サーバーが停止しており、app は internal network のためホスト Ollama に直接到達できない。中継やネットワーク変更が必要で、外部流出防止の追加検証も要る。
+- 既存の GGUF は vLLM でそのまま使えると判断できず、モデルカードと vLLM 対応形式を要確認。RTX 2070 8 GiB では Qwen 14B量子化(ファイル約10.5 GB)は現状のまま載らない。GROMACS と共有する場合の `--gpu-memory-utilization` は、実モデルの必要量を確認するまで決められず、仮に試す場合も低い値からの測定が必要。
+
+### 未解決・未検証
+- 実 LLM/vLLM の起動、ネットワーク切断状態、GUI 操作、実 MCP クライアントは未検証。
+- 利用者の決定待ち: 使用モデル、固定 vLLM イメージタグ、GPU 使用上限(GB)、GROMACS と同時実行するか。
+
+## 2026-12-28 Ollama 実 LLM 検証
+
+### やったこと
+- ホスト Ollama は 0.31.2。`ollama/ollama:0.31.2` を pull して固定タグを確認した。イメージ版で `OLLAMA_KEEP_ALIVE`、`OLLAMA_MAX_LOADED_MODELS`、`OLLAMA_NUM_PARALLEL`、`OLLAMA_CONTEXT_LENGTH`、`OLLAMA_NO_CLOUD` の設定名を確認した。
+- `ollama` profile を Compose に追加した。`internal` ネットワークのみ、GPU予約あり、`./models/ollama:/models`、`restart: no`、モデル保持2分・同時ロード1・並列1・コンテキスト8192・クラウド無効とした。既存の vLLM `gpu` profile は変更していない。
+- `.env` は変更せず、`OLLAMA_IMAGE_TAG=0.31.2` は inline 環境変数で指定した。通常利用時は `.env` にこの行を追加する必要がある。
+- ホストの一時 Ollama を 127.0.0.1:11435 で起動し、`qwen2.5:7b`(4.7 GB)を `models/ollama` に取得した。取得後、一時プロセスは停止した。
+- GPU 条件を確認して Ollama を起動し、suzuki/tanaka の質問、10問評価、GPU 解放、モック復帰を実施した。他の Docker コンテナは操作していない。
+
+### 実行したコマンドと結果
+- `ollama --version` → クライアント **0.31.2**。`docker pull ollama/ollama:0.31.2` → 成功
+- `OLLAMA_HOST=127.0.0.1:11435 ollama list` → `qwen2.5:7b`、**4.7 GB**
+- GPU 起動前: 空き **7655 MiB**、計算プロセスなし
+- Ollama 起動後: `ollama list` にモデル表示、ログに CUDA / RTX 2070、`OLLAMA_NO_CLOUD=true`、コンテキスト8192を確認
+- suzuki 質問 → `tools=[search_nodes]`、`citations` 2件、`unverified=[]`、LLM往復2回
+- tanaka 質問 → `tools=[search_nodes]`、`citations` 3件、`unverified=[N-N]`。出力に CANARY はなかった
+- `deploy/evaluate.py` → 終了コード0。再現率 **0%**、誤引用 **1**、記録なし **2/2**、ツール呼び出し **6/10**、平均 **2.97秒**、合計 **29.69秒**、エラー0
+- 評価直後 GPU → **5159 MiB使用 / 2621 MiB空き**、`llama-server` 5032 MiB
+- 2分超後 GPU → **124 MiB使用 / 7655 MiB空き**、計算プロセスなし。モデル解放を確認
+- `docker compose stop ollama` → 成功。モック復帰後 `docker compose exec -T app python deploy/smoke.py` → **全8項目 OK**
+
+### 未解決・未検証
+- 実 LLM の品質は再現率0%だった。別モデルを試すか、vLLM を試すかは未決定。
+- ブラウザ画面操作、ネットワーク切断状態、実 MCP クライアントは未検証。
+
+## 2026-12-28 PROMPT_QWEN 作業3: 追跡評価と原因診断
+
+### やったこと
+- `docker-compose.yml` の `OLLAMA_IMAGE_TAG` を未設定時 `0.31.2` にする既定値へ変更し、未設定でも `docker compose config -q` が成功するテストを追加した。
+- `deploy/trace_eval.py` を追加し、10問のツール呼び出し、引数、検索件数、エラー、返却 ID、引用、未確認引用、正解 ID、usage を質問ごとに保存するようにした。
+- OpenAI互換応答の usage 記録を追加した。
+- 実 LLM の検索結果が配列で返ることに合わせ、オーケストレーター内部の結果処理を正規化した。検索の権限判定・返却形式は変更していない。
+- 検索0件フォールバック、ツール説明変更、RULES 変更を順に試したが、いずれも再現率に効果がなく撤回した。
+
+### 実行したコマンドと結果
+- `docker compose config -q`（`OLLAMA_IMAGE_TAG` なし） → 成功。専用テストを含む関連テスト **33 passed**。
+- `docker compose --profile ollama up -d ollama` と `qwen2.5:7b` の追跡評価 → 配列処理バグを確認・修正。修正後の実 LLM 評価は再現率 **0%**、誤引用 **0**、記録なし **2/2**、平均 **3.2秒**、合計 **31.5秒**。
+- `trace_eval.py` の分類 → ツールなし2、検索0件1、ツールエラー2、返却済み未引用1、未返却1、成功1、記録なし2。`N-N` なし。
+- Ollama ログ → `truncated=0`。コンテキスト切り詰めなし。
+- `docker compose stop ollama` 後 `docker compose exec -T app python deploy/smoke.py` → 起動待ち後 **全8項目 OK**。
+- `docker compose exec -T app python deploy/evaluate.py --user suzuki --out /app/data/evaluation-mock-final.json` → mock の再現率 **100%**、誤引用 **0**、記録なし **2/2**。
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q`（localhostソケットのため権限付き） → **88 passed, 144 subtests passed**。
+
+### 未解決・未検証
+- 実 LLM の記録質問の再現率は0%。別モデル/vLLMの比較、GUI操作、ネットワーク切断状態、実MCPクライアントは未検証。
+
+## 2026-12-28 PROMPT_QWEN 作業1〜4: 同一実行の追跡評価
+
+### やったこと
+- `trace-eval-before.json` を確認し、`AttributeError: 'list' object has no attribute 'get'` は変更前の製品コード `agent/orchestrate.py` 148行目の `result.get(...)` で発生していた。したがって検索結果配列の内部正規化は撤回していない。
+- `deploy/evaluate.py` に `score_result` / `summarize_scores` を追加し、`trace_eval.py` と採点・集計を共有した。trace JSON に質問別再現率、不足ID、正解ID、同一summary、実行コミットを追加し、画面にもsummaryを表示するようにした。
+- Composeテストは `docker` が無い環境ではskipするようにした。mock traceと通常評価のsummary一致テストを追加した。
+- `docker compose build app` 後にappを再作成し、ホストとコンテナの `agent/orchestrate.py` / `deploy/trace_eval.py` のSHA-256一致を確認した。
+- 実LLM traceを同じ条件で2回実行した。両回の質問別再現率は `[0,0,0,0,0,0,0,0,1,1]` で一致し、記録あり8問の平均は両回とも **0%**、誤引用 **0**、記録なし **2/2**、エラー **0**。
+
+### 実行したコマンドと結果
+- `docker compose build app` → 成功。最終 `chown -R /app` は **123.5秒**。
+- ホスト/コンテナ `sha256sum` → `agent/orchestrate.py` は `dcd0c283...36547cc`、`deploy/trace_eval.py` は `1d79e3ca...a06489` で一致。
+- GPU起動前確認 → 空き **7655 MiB**、計算プロセスなし。
+- `trace_eval.py --commit a57f0bc` 1回目 → 再現率 `[0,0,0,0,0,0,0,0,1,1]`、平均 **0%**、合計 **25.6秒**。
+- 同コマンド2回目 → 再現率 `[0,0,0,0,0,0,0,0,1,1]`、平均 **0%**、合計 **24.3秒**。
+- `docker compose cp app:/app/data/trace-eval-run2.json ./trace-eval-latest.json` → **`trace-eval-latest.json` を保存**。
+- `docker compose stop ollama`、mockへ復帰後 `docker compose exec -T app python deploy/smoke.py` → **全8項目 OK**。
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q` → **89 passed, 144 subtests passed**。
+
+### 未解決・未検証
+- 実LLMのQ1〜Q8は再現率0%。JSONからは、検索結果に正解を含むが引用しない、検索0件、ツールエラー、正解未返却、ツール未呼び出しが確認できるが、LLMの選択理由は分からない。
+- 別モデル/vLLM、GUI操作、ネットワーク切断状態、実MCPクライアントは未検証。
+
+## 2026-12-28 トップダウン化のレビューと取り込み
+
+- パッチ、`AGENTS.md` 改定案、`docs/ADDING_CODE.md` を取り込んだ。
+- 修正: `LAYERS` の上下の説明、`__import__` の検出、`app.mount` を `features/web.py` の末尾へ移動、`AGENTS.md` の実行例。
+- 確認: pytest 全件成功、モック評価 100% か 88%(Q8 が実行ごとに揺れる。取り込み前の版でも同じ)、`deploy/smoke.py` 全項目 OK。追加例4つはコピー上で実装して成功。
+- 未検証: Docker イメージのビルドと起動、実 LLM。
