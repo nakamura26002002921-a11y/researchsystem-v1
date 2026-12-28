@@ -496,3 +496,18 @@
 
 ### 未解決・未検証
 - GPU上の8条件×セットの実LLM評価、appのsmoke、ブラウザ、ネットワーク切断起動、実MCPクライアント、クラウドモデルは未検証。評価JSONはまだ無い。
+
+## 2026-12-28 事前実行オン/オフ実測の検証
+
+### やったこと
+- `trace-eval-{off,on}-{standard,standard2,heldout,fresh}.json` の8ファイルを読み取り、コミット・セット・モデル・エラー・質問数・`prefetch` を検証した。全8ファイルが有効だった。
+- freshの固定基準で採用判定し、事前実行は不採用、既定オフを維持すると文書化した。
+- 失敗の分類、記録なしNGの分類、次の実験の案を `docs/EVALUATION.md` に追記した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **124 passed, 144 subtests passed in 144.96s**。
+- 指定の `~/.local/bin/uv run python - <<'EOF' ... EOF` → 8ファイルすべて **有効**。fresh採用判定は **満たさない**。
+- `docker compose exec -T app python deploy/smoke.py` → Docker API権限不足で実行できず。
+
+### 未解決・未検証
+- `smoke.py`、ブラウザ、ネットワークを切った起動、実MCPクライアント、クラウドモデルは未検証。次の実験の質問・正解・実装は未着手で、承認待ち。
