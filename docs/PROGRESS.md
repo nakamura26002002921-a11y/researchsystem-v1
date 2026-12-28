@@ -734,3 +734,21 @@
 
 ### 未解決・未検証
 - 作業7の最終統合テスト、HANDBOOK、READMEと計画文書の状態更新は未着手。
+
+## 2026-12-29 Phase 9 作業7: 受け入れテストと手順書
+
+### やったこと
+- `tests/test_collaboration.py` にD1〜D4とF1の受け入れ確認を追加した。タスク一覧、議論一覧、originを含む結果で、権限外のCANARYが出ないことも確認する。
+- `docs/HANDBOOK.md` に、利用者追加・ログイン・記録・タスク・議論・質問・バックアップ/復元のDocker Compose手順を追加した。実行していないDocker操作は未検証と明記した。
+- READMEにバックアップ/復元の管理者CLIを追加し、`explain_plan.md` のDを達成(テスト上)、E/Fを未のまま更新した。
+
+### 実行したコマンドと結果
+- `docker --version` → **Docker version 29.3.0**。共有環境を変更するCompose起動は実行していない。
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_collaboration.py` → **12 passed in 3.84s**。
+- `~/.local/bin/uv run pytest -q` → **161 passed, 144 subtests passed in 185.60s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- E1の実LLMによる分野別評価は未実行。固定質問の正解・可視性だけを確認した。
+- F2の実機Docker smoke、F3の開発者以外による手順書実行、実ブラウザでの最終確認は未検証。
+- 直近のモック評価5回は作業1時点の **0.875 / 0.875 / 0.875 / 0.875 / 0.875** で、今回再実行していない。
