@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
+import features.llm
 from features.llm import OpenAILLM
 
 
@@ -27,14 +28,27 @@ def test_egress_only_proxies_openrouter_chat_completions():
     assert "proxy_ssl_name openrouter.ai" in config
     assert "proxy_set_header Host openrouter.ai" in config
     assert "access_log off" in config
+    assert "proxy_read_timeout 130s" in config
 
 
 def test_llm_min_interval_waits_between_calls():
     llm = OpenAILLM.__new__(OpenAILLM)
     llm.min_interval = 3.5
-    llm.last_call = 10.0
-    with patch("features.llm.time.monotonic", side_effect=[11.0, 11.1]) as clock:
-        with patch("features.llm.time.sleep") as sleep:
-            llm._wait_for_interval()
+    with patch.object(features.llm, "_last_llm_call", 10.0):
+        with patch("features.llm.time.monotonic", side_effect=[11.0, 11.1]) as clock:
+            with patch("features.llm.time.sleep") as sleep:
+                llm._wait_for_interval()
     sleep.assert_called_once_with(2.5)
     assert clock.call_count == 2
+
+
+def test_llm_min_interval_is_shared_between_instances():
+    first, second = OpenAILLM.__new__(OpenAILLM), OpenAILLM.__new__(OpenAILLM)
+    first.min_interval = second.min_interval = 1.0
+    with patch.object(features.llm, "_last_llm_call", None):
+        with patch("features.llm.time.monotonic", side_effect=[10.0, 10.1, 10.2, 10.3]):
+            with patch("features.llm.time.sleep") as sleep:
+                first._wait_for_interval()
+                second._wait_for_interval()
+    assert sleep.call_count == 1
+    assert abs(sleep.call_args.args[0] - 0.9) < 1e-9

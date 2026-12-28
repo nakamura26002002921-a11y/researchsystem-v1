@@ -59,7 +59,7 @@ def trace(conn, actor: Actor, node_id: str, direction: str = "why", depth: int =
             continue
         sql = {"why": "src_id = ?", "impact": "dst_id = ?", "both": "(src_id = ? OR dst_id = ?)"}[direction]
         params = (cur, cur) if direction == "both" else (cur,)
-        for e in conn.execute(f"SELECT * FROM edges WHERE {sql} ORDER BY created_at, id", params):
+        for e in conn.execute(f"SELECT * FROM edges WHERE {sql} ORDER BY created_at, rowid", params):
             went_out = e["src_id"] == cur
             other_id = e["dst_id"] if went_out else e["src_id"]
             if other_id in seen or len(entries) >= MAX_TRACE:

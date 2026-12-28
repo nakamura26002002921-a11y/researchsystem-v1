@@ -28,6 +28,19 @@ class SearchTrace(SeededCase):
         self.assertEqual(self.ok("search", "sato", q="   "), [])
         self.assertLessEqual(len(self.ok("search", "sato", q="の", limit=100)), 20)
 
+    def test_search_and_trace_ties_use_insertion_order(self):
+        first = self.ok("create_node", "sato", type="note", title="tieorder")
+        second = self.ok("create_node", "sato", type="note", title="tieorder")
+        hits = self.ok("search", "sato", q="tieorder")
+        self.assertEqual([hits[0]["id"], hits[1]["id"]], [first["id"], second["id"]])
+        root = self.ok("create_node", "sato", type="decision", title="trace tie root")
+        left = self.ok("create_node", "sato", type="result", title="trace tie first")
+        right = self.ok("create_node", "sato", type="result", title="trace tie second")
+        self.ok("add_edge", "sato", src=root["id"], type="based_on", dst=left["id"])
+        self.ok("add_edge", "sato", src=root["id"], type="based_on", dst=right["id"])
+        entries = self.ok("trace", "sato", id=root["id"])["nodes"]
+        self.assertEqual([entries[1]["id"], entries[2]["id"]], [left["id"], right["id"]])
+
     def test_a2_why_trace_of_e2(self):
         e2 = self.find("suzuki", "E2 実験")
         titles = " ".join(n["title"] for n in self.ok("trace", "suzuki", id=e2, direction="why")["nodes"])

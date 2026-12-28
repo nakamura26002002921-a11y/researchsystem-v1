@@ -131,7 +131,7 @@ def search(conn, actor: Actor, q: str, *, type: str | None = None, project_id=No
         if (type and row["type"] != type) or (project_id is not None and row["project_id"] != project_id):
             continue
         rank = h["rank"] if h["rank"] is not None else float("inf")
-        found.append(((-len(h["words"]), rank, node_id), node_dict(row)))
+        found.append(((-len(h["words"]), rank, h["rowid"]), node_dict(row)))
     found.sort(key=lambda item: item[0])
     result = [n for _, n in found[: min(limit, MAX_SEARCH)]]
     audit(conn, actor, "search", [n["id"] for n in result])
@@ -146,15 +146,15 @@ def _match_words(conn, words: list[str]) -> dict[str, dict]:
         if len(word) >= 3:
             phrase = '"' + word.replace('"', '""') + '"'  # FTS の構文文字を無害化
             rows = conn.execute(
-                "SELECT n.id AS id, bm25(nodes_fts) AS rank FROM nodes_fts "
+                "SELECT n.id AS id, n.rowid AS rowid, bm25(nodes_fts) AS rank FROM nodes_fts "
                 "JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ?", (phrase,))
         else:
             like = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             rows = conn.execute(
-                "SELECT id, NULL AS rank FROM nodes WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'",
+                "SELECT id, rowid, NULL AS rank FROM nodes WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'",
                 (like, like))
         for r in rows:
-            h = hits.setdefault(r["id"], {"words": set(), "rank": None})
+            h = hits.setdefault(r["id"], {"words": set(), "rank": None, "rowid": r["rowid"]})
             h["words"].add(word)
             if r["rank"] is not None:
                 h["rank"] = r["rank"] if h["rank"] is None else min(h["rank"], r["rank"])

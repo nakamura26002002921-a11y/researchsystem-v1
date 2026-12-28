@@ -641,3 +641,21 @@
 
 ### 未解決・未検証
 - 実LLMを使った分野横断評価、実ブラウザでの3分野確認、実機Docker smoke、バックアップは未検証。Cの受入テストは架空データ・モックLLM・一時DBでの結果。
+
+## 2026-12-29 Phase 9 作業0〜1: 同順位・LLM間隔・egress設定
+
+### やったこと
+- 作業0でPROMPT_QWEN.mdを `ac27e1d` にコミットし、開始時の全テストを確認した。
+- 検索の一致語数・bm25の順位付けは維持したまま、同順位の最終キーをnodesの挿入順(rowid)にした。来歴の同時刻エッジもedgesのrowid順にした。
+- `OpenAILLM` の `LLM_MIN_INTERVAL` の最終呼び出し時刻をモジュール共有にし、質問ごとにインスタンスを作り直しても間隔を守るテストを追加した。
+- OpenRouter中継に `proxy_read_timeout 130s` を追加し、READMEの分野データ手順に初回の `admin-bootstrap` を追加した。
+
+### 実行したコマンドと結果
+- 作業0 `~/.local/bin/uv run pytest -q` → **139 passed、144 subtests passed in 161.76s**。
+- 作業1 `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_search_trace.py tests/test_openrouter.py` → **24 passed in 8.07s**。
+- 修正後、一時DBで `seed --reset` + `eval --trace` を5回実行 → 再現率 **0.875 / 0.875 / 0.875 / 0.875 / 0.875**。Q8は5回とも同じ順序で正解IDが不足した。値を1.000にする調整はしていない。
+- `~/.local/bin/uv run pytest -q` → **141 passed、144 subtests passed in 164.53s**。
+
+### 未解決・未検証
+- Q8は安定したが、固定MockLLMが質問に対して正解記録を選ばないため不足が残る。今回は評価値の調整を行わない。
+- 実LLMの分野横断評価、実機のegress経路、Docker smoke、ブラウザ確認は未検証。

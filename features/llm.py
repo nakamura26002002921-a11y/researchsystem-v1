@@ -8,10 +8,14 @@ import ipaddress
 import json
 import re
 import socket
+import threading
 import time
 from urllib.parse import urlparse
 
 from lib.config import env
+
+_last_llm_call = None
+_interval_lock = threading.Lock()
 
 
 def external_llm_error() -> str | None:
@@ -86,11 +90,14 @@ class OpenAILLM:
         return result
 
     def _wait_for_interval(self) -> None:
-        if self.last_call is not None:
-            remaining = self.min_interval - (time.monotonic() - self.last_call)
-            if remaining > 0:
-                time.sleep(remaining)
-        self.last_call = time.monotonic()
+        global _last_llm_call
+        with _interval_lock:
+            current = time.monotonic()
+            if _last_llm_call is not None:
+                remaining = self.min_interval - (current - _last_llm_call)
+                if remaining > 0:
+                    time.sleep(remaining)
+            _last_llm_call = time.monotonic()
 
 
 _WORDS = re.compile(r"[A-Za-z0-9]+|[\u4e00-\u9fff\u30a0-\u30ff]+")

@@ -35,9 +35,10 @@ cd /Users/nakamuramashinnnosuke/Developments/lg
 
 ### 分野別の架空データ
 
-標準seedを作った後、管理者で分野別データを追加できます。`seed-domains` は既存DBを消さず、同じデータを再投入しても重複しません。新しい利用者のパスワードは保存時にランダム生成されるため、管理者が各自の初期パスワードを設定してください。
+標準seedを作った後、管理者で分野別データを追加できます。既存DBに管理者がまだいない場合は、先に次を1回実行します。`seed-domains` は既存DBを消さず、同じデータを再投入しても重複しません。新しい利用者のパスワードは保存時にランダム生成されるため、管理者が各自の初期パスワードを設定してください。
 
 ```bash
+~/.local/bin/uv run python labgraph.py admin-bootstrap --name sato
 ~/.local/bin/uv run python labgraph.py seed-domains --user sato
 ~/.local/bin/uv run python labgraph.py user-password --user sato --name aoki
 ~/.local/bin/uv run python labgraph.py user-password --user sato --name ito
