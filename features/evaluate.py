@@ -16,7 +16,7 @@ from pathlib import Path
 
 from features.agent import orchestrate, run_command
 from features.agent_format import collect_node_ids
-from features.eval_questions import FRESH, HELDOUT, QUESTIONS, STANDARD2
+from features.eval_questions import FRESH, FRESH2, HELDOUT, QUESTIONS, STANDARD2
 from features.eval_report import print_row, print_summary, save_report
 from features.llm import external_llm_error, make_llm
 from lib.config import db_path, env, load_workflows
@@ -63,7 +63,7 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
         print("注意: モックの数値は LLM の性能ではありません(配管の確認)。")
 
     question_sets = {"standard": QUESTIONS, "standard2": STANDARD2,
-                     "heldout": HELDOUT, "fresh": FRESH}
+                     "heldout": HELDOUT, "fresh": FRESH, "fresh2": FRESH2}
     if question_set not in question_sets:
         print(f"評価セットがありません: {question_set}", file=sys.stderr)
         return 1
