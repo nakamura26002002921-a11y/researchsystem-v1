@@ -1,71 +1,84 @@
 # 実装依頼: LabGraph PoC
 
-あなたはこのリポジトリの実装担当です。先に `AGENTS.md`(**読むだけ。書き換えない**)、このファイル、`docs/ADDING_CODE.md`、`docs/PROGRESS.md`、`docs/DECISIONS.md`、`docs/EVALUATION.md`、`docs/SECURITY.md` を読んでください。コードは `labgraph.py` → 対象の `features/` → `lib/` の順に、必要な所だけ読みます。
+あなたはこのリポジトリの実装担当です。先に `AGENTS.md`(**読むだけ。書き換えない**)、このファイル、`docs/ADDING_CODE.md`、`docs/ARCHITECTURE.md`、`docs/PROGRESS.md`、`docs/DECISIONS.md`、`docs/EVALUATION.md`、`docs/SECURITY.md` を読んでください。コードは `labgraph.py` → 対象の `features/` → `lib/` の順に、必要な所だけ読みます。
 これは**途中からの引き継ぎ**です。作り直さず、「0. 現在の状況と今回の作業」だけを行って停止してください。
 このファイルは仕様の正で、編集は不要です。
 
 ## 0. 現在の状況と今回の作業
 
 ### 現在の状況
-- Phase 0〜6、入口の一本化(`labgraph.py` / `features/` / `lib/` / `tests/test_architecture.py`)、Ollama(`qwen2.5:7b`)、根拠添付と回復処理、OpenRouter 用の中継とそのオプトイン(`LABGRAPH_ALLOW_EXTERNAL_LLM`)、保持評価(`--set heldout`)まで実装済み。`pytest` 113 件成功(前回の報告)。**作り直さない。**
-- 実 LLM(`qwen2.5:7b`、利用者のシェルで実行)の評価: `standard` 再現率 **62%**(誤引用1、記録なし 2/2)、`heldout` **75%**(誤引用2、記録なし 2/2)。保持評価のほうが低くない=調整のしすぎで数字が膨らんだ形跡は、今のところ無い。ただし n が小さい(記録あり8問×2セット。1問が 12.5 ポイント)。
-- `heldout` の主な失敗は Q2・Q3。**どちらもツールを呼ばずに回答**し、Q3 は存在しない ID を引用した(未確認の引用として検出はされた)。`standard` でも Q7・Q8 がツールを呼ばなかった。**「ツールを呼ばずに答える」が、現状の主な失敗の型。** 既存の「無検索回答への1回の検索促し」(`features/agent.py` の `run_loop`)では防げていない。
-- **このサーバーでは、あなたの実行環境から GPU と Docker が使えない場合がある**(前回、`nvidia-smi` が「ドライバに接続できない」になった。利用者のシェルでは正常)。GPU を使う評価は、**利用者が自分のシェルで実行する**。あなたは、そのためのスクリプトを書き、モックで確認し、実行を利用者に依頼する。
-- **前回の最後の状態に不整合がある(最初に確認して直す)**: 評価のとき、`app` を**一時的な初期パスワード**(`eval-sato` など)の環境変数で起動し直した。永続DBのパスワードは `.env` のもの(最初のシード時)なので一致せず、`deploy/smoke.py` のログイン系の項目が `NG` だった。DB は初期化されていない。`.env` の値で `app` を作り直せば直るはず。
+- 完了済み(**作り直さない**): Phase 0〜6、入口の一本化とトップダウンの検査、根拠添付と回復処理、Ollama(`qwen2.5:7b`)、OpenRouter 用の中継、評価セット `standard` / `heldout` / `standard2` / `fresh`(`6d0805d`)、検索の事前実行(`47414b4`、既定オフ)、`deploy/eval_gpu.sh`。
+- `pytest` は `a9bf3c2` の時点で 119 件成功・1 件スキップ。
+- 実 LLM の実測(事前実行を入れる前): `standard` 再現率 62%(誤引用1、記録なし 2/2)、`heldout` 75%(誤引用2、記録なし 2/2)。
+- **事前実行オフ/オンの実 LLM 比較は未測定。** これが今回の中心。
+- 前回の `smoke.py` はログイン系が `NG` だった(一時パスワードで `app` を起動したため)。直ったかは未確認。
+- `deploy/eval_gpu.sh` には、実行が途中で止まる、または誤った表示になる問題がある(作業2)。
 
 ### 制約
 - この章は以降の章より優先する。
-- **外部通信の例外(利用者が承認済み)**: `openrouter` profile を明示した場合だけ、中継経由で外部に送ってよい(`LABGRAPH_ALLOW_EXTERNAL_LLM=fictional-data-only` が必要)。今回の作業では**使わない**。
-- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・コマンドラインに出さない。** パスワードをコマンドラインや環境変数に直接書かない(`ps` で見える)。`.env` を開かない。
-- このサーバーは**共用**。GROMACS のコンテナ(`gmx-gpu`、`nifty_robinson` など)を止める・削除する・再起動しない。`docker rm`、`docker kill`、`docker system prune`、`docker volume rm`、`docker compose down -v` は使わない。操作してよいのは、このリポジトリの `docker compose` のサービスだけ。
+- **外部通信はしない。** `openrouter` profile は今回使わない。
+- **API キーと `.env` の値を、出力・ログ・コミット・イメージ・コマンドラインに出さない。** `.env` を開かない。パスワードをコマンドラインや環境変数に指定しない。
+- このサーバーは**共用**。GROMACS のコンテナ(`gmx-gpu`、`nifty_robinson` など)を止める・削除する・再起動しない。`docker rm`、`docker kill`、`docker system prune`、`docker volume rm`、`docker compose down`(`-v` を含む)は使わない。
 - `git push`、`sudo`、ファイアウォールの変更、`0.0.0.0` への公開、ポートの変更はしない。権限判定、Host 検証、`internal` ネットワークは緩めない。DB を初期化・削除しない。
-- `docker` や GPU が使えない場合は、その手順を実行せず、利用者に実行してほしいコマンドを列挙して、できる部分だけ進める。確認できなかったものは「未検証」と書く。
-- コードの追加は `docs/ADDING_CODE.md` に従う。新しいファイルは `tests/test_architecture.py` の `LAYERS` に登録する。**1ファイル200行以内、1行120文字以内。** `tests/test_architecture.py` の条件は変えない。
-- **評価の手順(重要)**: 結果を見たあとに質問や正解を変えると、数字が意味を失う。次の順序を守る。(1) 質問・正解・採用の基準を書いて**コミット** → (2) 実装 → (3) 評価(1回) → (4) 結果をそのまま記録。**評価の結果を見て、同じセットに合わせた調整をしない。**既存の `standard` と `heldout` の質問と正解は変えない。
+- あなたの実行環境から GPU と Docker が使えない場合がある。**GPU を使う評価は利用者が自分のシェルで実行する。**確認できなかったものは「未検証」と書く。
+- コードの追加は `docs/ADDING_CODE.md` に従う。`tests/test_architecture.py` の条件は変えない。`features/agent.py`、`evaluate.py`、`web.py` は200行の上限に近いので、増えるなら分ける。
+- **評価のルール:** 作業3の実測が終わるまで、`seed/`、質問と正解、プロンプト(`features/agent_tools.py`)、キーワード抽出、事前実行の処理(`features/agent.py`、`agent_prefetch.py`)を変えない。実測のあとも、同じセットの結果に合わせた調整はしない。
 
-### 作業1: 状態の確認と修復
-1. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
-2. `git ls-files | grep -E 'trace-eval|labgraph-share|\.env$'` を実行する。**何も出ないのが正しい**。出たら、追跡から外す(`git rm --cached`)。
-3. `docker compose up -d app`(環境変数を付けずに、`.env` の値で `app` を作り直す)のあと、`docker compose exec -T app python deploy/smoke.py` が全項目 `OK` になることを確認する。docker が使えなければ、この2コマンドを利用者に依頼する。**パスワードを自分で指定して実行しない。**
+### 作業0: 開始時の確認
+1. このファイルが未コミットなら、**これだけを1つのコミット**にする。
+2. `git status --short`、`git log --oneline -3`、`~/.local/bin/uv run pytest -q` を実行して報告する。
+3. リポジトリ直下に `trace-eval-off-*.json` と `trace-eval-on-*.json` があるか確認する。
+   - 8個そろっている場合(利用者が実行済み): 各ファイルの `git_commit` と `summary.errors` を確認する。全部 `errors` が 0 で、`git diff --stat <git_commit> -- features lib config seed` が空なら、結果は有効。作業1と2のあと、実行を依頼せず作業3に進む。
+   - 一部だけ、または無効な場合: `trace-eval-old-<元の条件とセット>.json` に名前を変えて残す(消さない)。
 
-### 作業2: 評価の質問と採用の基準を先に確定してコミット
-1. `docs/EVALUATION.md` に、次を**実装より先に**書く。
-   - **正解の規則**(`heldout` と同じ): 正解 = その質問に**直接答える記録**(複数可)。来歴の根拠は、質問が根拠を聞いているときだけ含める。
-   - **`fresh`**: 新しい10問(うち2問は記録なし)。`standard`・`heldout` で正解にも質問にも使っていない記録を中心に、`seed/` から作る(使っていない記録を先に一覧にする)。言い回しも変える。
-   - **`standard2`**: `standard` と**同じ10問**で、正解だけを上の規則で付け直したもの。**各問について、規則に照らして正解を決めた理由を1行ずつ**書く(Q7: R5 に直接答える記録、Q8: 「結果」を聞いている、を特に確認する)。`standard` の正解は変更しない。
-   - **比較の設計**: 「検索の事前実行」(作業3)を **オフ / オン** の2条件で、`standard`、`standard2`、`heldout`、`fresh` を実行する。**採用の基準(結果を見る前に固定)**: `fresh` で、オンの再現率がオフより **0.15 以上高く**、かつ誤引用がオフより多くなく、記録なしが 2/2 のままなら採用する。それ以外は採用しない(既定はオフのまま)。`fresh` の結果だけで決める(他のセットは参考)。n が小さいので、差が 0.15 未満は誤差の範囲と書く。
-2. `features/eval_questions.py` に `STANDARD2` と `FRESH` を追加し、`labgraph.py eval --set` の選択肢に加える(上限の200行を超えるなら、新ファイルに分ける)。採点処理は共有する。
-3. 質問・正解・採用の基準だけを、**1つのコミット**にする(実装は含めない)。コミット番号を報告に書く。
+### 作業1: 評価データの既知の弱点を、実測の前に記録する
+`docs/EVALUATION.md` に「既知の弱点」を追記し、`docs/DECISIONS.md` に1行を加えてコミットする。**直さずに記録だけする。**
+- `standard2` の Q1 は `suzuki:r1` が抜けている(`dec` は `r1` と `d-temperature` に基づき、質問は理由を聞いている)。Q2 は `sato:d-forcefield` が抜けている。Q3・Q6 の付け方と合わない。`standard2` は参考値で、採用の判定には使わない。
+- `fresh` の Q6 は参照元の `suzuki:md-note` だけが正解で、参照先の `suzuki:paper2` を含まない。オフ/オンで同じ正解を使うので、比較はできる。
+- `seed/` と質問は「解析窗口」と書いている。利用者が「窓」で入力すると一致しない可能性がある(`seed/` を変えると DB の作り直しが要るので、今回は変えない)。
+- 事前実行がオンだと、モデルがツールを呼ばなくても「検索の促し」は出ない(事前実行がツール記録に入るため)。つまり「オン」の条件は「事前実行あり・促しなし」である。
 
-### 作業3: 検索の事前実行(オフ/オン。**既定はオフ**)
-- 目的: モデルがツールを呼ばなくても、最初の検索の結果が会話に入っているようにする。小さなモデルの「ツールを呼ばずに答える」を減らす。
-- 実装: 環境変数 `LABGRAPH_AGENT_PREFETCH=on` のときだけ、`run_loop` の最初の LLM 呼び出しの前に、`search_nodes`(キーワードは質問から作る。`features/llm.py` の `keywords` を使うか、同等のものを共有する)を**`execute()`(channel=agent)経由で**実行し、「assistant のツール呼び出し + ツール結果」として会話に入れる。権限の経路・`log_llm_send` の監査・本文の切り詰め・`data_not_instructions` の包みは、通常のツール呼び出しと同じにする(`run_tool` を再利用する)。履歴を引き継ぐ2回目以降の質問では、事前実行しない。ツールが使えないワークフローでは何もしない。
-- **指標を水増ししない**: `tools` の記録に事前実行の印(`"prefetch": true`)を付け、評価の集計の「ツールを呼んだ質問数」は**モデルが自分で呼んだものだけ**を数える。事前実行の有無を、評価の結果 JSON にも残す。
-- 既存の「無検索回答への検索促し」は残す。
-- テスト(モックで): オフのとき従来と同じ会話になる、オンのとき最初のメッセージに検索結果が入る、権限外の記録(CANARY)が入らない、事前実行の印が付き集計に数えられない、履歴ありでは実行しない。
-- `docs/SECURITY.md` に、事前実行も権限の経路を通ることを1行書く。
+### 作業2: `deploy/eval_gpu.sh` を直す
+直す問題:
+1. 1問でもエラーがあると `eval` が終了コード1を返し、`set -e` で**残りの条件とセットが実行されない**。失敗を記録して次に進み、最後に終了コードを非0にする。
+2. `ollama` の起動直後に `ollama list` を呼ぶため、準備前だと「モデルがありません」と誤って終了する。最大60秒待ち、「起動していない」と「モデルが無い」を分けて表示する。
+3. `app` を作り直した直後に `smoke.py` と `eval` を呼んでいる。`app` が HTTP で応答するまで最大60秒待つ(コンテナ内で `http://127.0.0.1:8000/` を確認)。
+4. 要約に使う `jq` が無いと、全部実行したあとで失敗する。何かを起動する前に確認する。
+5. 未コミットの変更があると、記録するコミット番号と実際のイメージの中身がずれる。`git status --porcelain` が空でなければ、何も起動せず終了する。
+6. 前回の結果ファイルが残っていると、今回の結果と取り違える。実行前に `trace-eval-<条件>-<セット>.json` があれば別名に退避し、要約は無いファイルを「失敗」と表示する。要約には `summary.errors` の列を加える。
 
-### 作業4: GPU 評価のスクリプト(利用者が実行する)
-`deploy/eval_gpu.sh` を作る。手作業のミス(前回の一時パスワードの件)を防ぐためのもの。
-- 引数: 評価するセット(既定 `standard standard2 heldout fresh`)、事前実行の条件(既定 `off on`)。
-- 実行前の確認: `nvidia-smi --query-gpu=memory.free` が 6000 MiB 以上、`--query-compute-apps` に他の計算プロセスが無いこと。満たさなければ、何も起動せずに理由を表示して終了する。
-- `docker compose --profile ollama up -d ollama` → モデル(`qwen2.5:7b`)があることを確認 → `LLM_MODE=openai LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen2.5:7b LABGRAPH_AGENT_PREFETCH=<on|off> docker compose --profile ollama up -d --build app`。**パスワードの環境変数は一切指定しない**(`.env` の値を使う)。
-- 条件×セットごとに `docker compose exec -T app python labgraph.py eval --user suzuki --set <セット> --trace --commit <git rev-parse --short HEAD> --out /app/data/trace-eval-<条件>-<セット>.json`、`docker compose cp` でホストへ(`trace-eval*.json` は `.gitignore` 済み)。
-- **`trap` で、成功・失敗・中断のどれでも**: `docker compose stop ollama`、`app` を既定の環境(モック、事前実行オフ)に戻す(`docker compose up -d app`)、`smoke.py` を実行して結果を表示する。`docker compose down` や `-v` は使わない。
-- 最後に、条件×セットの要約(再現率、誤引用、記録なし、モデルが自分でツールを呼んだ質問数、平均秒)を1つの表で表示する。
-- テスト: スクリプトの静的な確認(`sh -n`、`trap` がある、`down` と `-v` を含まない、パスワードの環境変数名を含まない、GPU の確認がある)。**実行はあなたの環境ではできない**ので、「未実行」と書く。
+テスト:
+- `tests/test_eval_gpu_script.py` に、`PATH` の先頭に偽の `docker`、`nvidia-smi`、`jq`、`git` を置いてスクリプトを実際に動かすテストを足す。少なくとも次を確認する。
+  - 1回目の `eval` が失敗しても8回すべて実行し、終了コードは非0で、後始末(`ollama` の停止、`app` の復帰、`smoke.py`)が走る。
+  - `ollama` が最初の1回だけ応答しなくても、続行する。
+  - `jq` が使えない、または作業ツリーが汚れている場合は、`docker` を一度も呼ばない。
+- テストは一時ディレクトリで行い、リポジトリの結果ファイルを触らない(スクリプトを一時ディレクトリにコピーして動かす)。
+- 既存のテストは「スクリプトに `-v` という文字列が無いこと」を確認している。`command -v` は使わず別の書き方にする(例: `jq --version >/dev/null`)。**既存のテストは弱めない。**
 
-### 作業5: 記録と、利用者への依頼
-- モックで、`standard`・`standard2`・`heldout`・`fresh` が採点まで通ることを確認する(モックの値は LLM の性能ではなく、採点処理の確認値と書く)。
-- `docs/EVALUATION.md`、`docs/DECISIONS.md`(事前実行を既定オフで入れた理由と採用の基準)、`docs/PROGRESS.md` を更新する。コミットの前に `git status --short` で `.env`、評価の出力ファイル、zip が含まれないことを確認する。
-- 最後に、**利用者が自分のシェルで実行するコマンド**を、そのまま貼れる形で示す(`cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh`)。
+`sh -n` と `pytest` が通ったらコミットする。
 
-### 完了したら
-次を報告して**停止**する。
-- 作業1: `pytest` の結果、追跡されていたファイルの有無、`app` の修復と `smoke.py` の結果(できなかった場合は利用者への依頼)
-- 作業2: 質問・正解・採用の基準のコミット番号、`standard2` の各問の理由
-- 作業3〜4: 実装の要約、追加したテスト、`pytest` の結果
-- 利用者への依頼コマンド、未検証の項目(GPU での実評価、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
+**ここで、結果が無ければ停止する。** 利用者に次を依頼する。
+```
+cd ~/researchsystem-v1 && sh deploy/eval_gpu.sh
+```
+質問の処理だけで8〜10分が目安(前回は10問で約60秒、今回は8回分)。終わったら「作業3を再開して」と伝えてもらう。結果を推測したり、モックの値で代用したりしない。
+
+### 作業3: 結果の判定と記録(利用者の実行後)
+1. 8個の JSON の `git_commit`、`question_set`、`llm_model`、`summary.errors` を確認する。条件と `tool_calls[].prefetch` が合っているかも確認する(オンの各問の最初の呼び出しが `prefetch: true`、オフには無い)。合わないもの、エラーがあるものは、無効として報告し停止する。
+2. `docs/EVALUATION.md` に、条件×セットの表(再現率、誤引用、記録なし、モデルが自分でツールを呼んだ質問数、平均秒)を、値を変えずに記録する。
+3. **採用の判定は `fresh` だけで行う(実測前に固定した基準):** オンの再現率がオフより **0.15 以上高く**、誤引用がオフより多くなく、記録なしが **2/2** なら「採用の条件を満たした」。それ以外は「満たさない」。`fresh` の記録ありは8問・正解は各1件なので、実質2問以上の改善が必要。
+4. 失敗した質問(再現率が1未満)を、条件ごとに分類して数える。trace の `expected_ids`、`tool_results[].returned_ids`、`citations`、`tool_calls` から判断する。
+   - (a) 正解がどのツール結果にも出ていない(検索の問題)
+   - (b) 出ていたのに引用しなかった(モデルの問題)
+   - 別に、モデルが自分でツールを呼ばなかった問の数も数える。
+5. `docs/PROGRESS.md` と `docs/DECISIONS.md` を更新してコミットする。
+6. **既定値は変えずに停止する。** 条件を満たした場合は、既定をオンにするときに変える場所(コード、`docker-compose.yml`、`.env.example`、テスト)を列挙し、利用者の返事を待つ。満たさない場合は、次に直すべきなのが (a) と (b) のどちらかを、件数を根拠に1〜2行で提案する。
+
+### 完了したら(停止するたびに報告する)
+- 実行したコマンドと実際の出力の要点、コミット番号
+- 変更の要約と追加したテスト
+- 利用者への依頼コマンド
+- 未検証の項目(GPU での実評価、`smoke.py`、ブラウザ、ネットワークを切った起動、実 MCP クライアント、クラウドモデル)
 
 ## 1. 背景と目的
 
@@ -157,6 +170,7 @@ YAMLフロントマター(`key, type, title, project, visibility, sensitivity, l
 - `propose_node` の payload は `type / title / body / attrs / links`。`to` はその会話でツールが返したノードのみ。`import_key` は拒否。承認は依頼者本人が1回だけ行い、承認時に権限を再確認してノードとエッジをまとめて作る。
 - 会話履歴はセッションごとにプロセス内メモリのみ。ログアウトで破棄し、見えなくなった記録があれば履歴を捨てる。Uvicorn は1ワーカー。
 - 監査ログは読み取り・書き込み・LLM 送信・提案の決定を記録する(本文は記録しない)。
+- 検索の事前実行(実験中、既定オフ): `LABGRAPH_AGENT_PREFETCH=on` のときだけ、履歴の無い質問の最初に、質問のキーワードで `search_nodes` を通常のツール呼び出しと同じ経路で実行する。記録に `prefetch: true` を付け、「モデルが自分で呼んだ数」に含めない。
 
 ### 4.5 ワークフロー(`config/workflows/*.yaml`)
 項目: `name` `label` `description` `instructions` `tools` `example_questions`。
