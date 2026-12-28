@@ -15,7 +15,7 @@
 | 入口 | `labgraph` |
 | 機能の入口 | `features.web` `features.evaluate` |
 | 機能の中間 | `features.agent` `features.mcp_server` `features.web_startup` |
-| 機能の部品 | `features.commands` `llm` `agent_tools` `web_models` `eval_questions` `eval_report` `seed` |
+| 機能の部品 | `features.commands` `llm` `agent_tools` `agent_evidence` `web_models` `eval_questions` `eval_report` `seed` |
 | 取り込み | `lib.importer` |
 | 提案 | `lib.proposals` |
 | 記録と来歴 | `lib.nodes` `lib.graph` |

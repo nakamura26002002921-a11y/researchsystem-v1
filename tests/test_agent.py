@@ -63,6 +63,21 @@ class Agent(SeededCase):
             for c in CANARIES:
                 self.assertNotIn(c, request)
 
+    def test_search_result_has_trace_evidence_without_body(self):
+        llm = RecordingLLM([call("search_nodes", q="E2"), say("終わり")])
+        self.run_agent("suzuki", "explain_decision", "E2", llm)
+        messages = json.loads(llm.requests[1])
+        tool = json.loads(next(m["content"] for m in messages if m["role"] == "tool"))
+        self.assertIsInstance(tool["result"], list)
+        self.assertTrue(tool["related"])
+        self.assertEqual(set(tool["related"][0]), {"id", "title", "type", "via", "from"})
+
+    def test_search_retries_with_space_between_number_and_letter(self):
+        llm = RecordingLLM([call("search_nodes", q="330K"), say("終わり")])
+        result = self.run_agent("suzuki", "explain_decision", "330K", llm)
+        self.assertNotIn("記録が見つかりません", result["answer"])
+        self.assertTrue(result["history"]["source_ids"])
+
     def test_agent_channel_cap_hides_restricted_even_from_owner(self):
         llm = RecordingLLM([call("search_nodes", q="CANARY"), say("終わり")])  # 検索語に全文字列を含めない
         self.run_agent("suzuki", "explain_decision", "x", llm)

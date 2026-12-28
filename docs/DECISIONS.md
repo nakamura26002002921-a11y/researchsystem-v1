@@ -7,3 +7,4 @@
 - 2026-12-28 追跡評価: `search_nodes` の返り値は配列のまま維持し、オーケストレーター内部だけ辞書相当へ正規化する。権限判定や返却形式は変更しない。
 - 構成整理: 入口を labgraph.py に統一。Web・AI・MCP はサブプロセスではなく features/commands.py の execute() を直接呼ぶ(権限の経路は同じ。ツールごとの60秒タイムアウトは無くなる)。
 - トップダウンの条件を docs/ARCHITECTURE.md に定義し、tests/test_architecture.py で守る。
+- 2026-12-28 根拠添付: `search_nodes` の配列は維持し、LLM向けの結果に本文なしの `related` を追加する。

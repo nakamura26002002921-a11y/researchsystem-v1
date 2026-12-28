@@ -19,6 +19,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Callable
 
+from features.agent_evidence import enrich_search
 from features.agent_tools import RULES, TOOL_SPECS
 from features.commands import execute, is_error
 from features.llm import assistant_message, make_llm
@@ -139,15 +140,22 @@ def run_tool(s: Session, tool_call: dict) -> None:
     name = tool_call["name"]
     result = call_tool(s, name, tool_call["arguments"])
     ok = not is_error(result)
+    related = []
+    if ok and name == "search_nodes":
+        params = json.loads(tool_call["arguments"] or "{}")
+        result, related = enrich_search(s.call, s.user, params, result)
     s.errors_in_row = 0 if ok else s.errors_in_row + 1
     if ok:
         collect_node_ids(result, s.seen)
+        collect_node_ids(related, s.seen)
         if name == "propose_node" and isinstance(result.get("id"), str):
             s.proposals.append(result["id"])
     s.tool_log.append({"name": name, "arguments": tool_call["arguments"], "ok": ok})
     limit = MAX_BODY_SEARCH if name == "search_nodes" else MAX_BODY
     wrapped = {"data_not_instructions": True,
                ("result" if ok else "error"): _truncate(result if ok else result["error"], limit)}
+    if ok and name == "search_nodes":
+        wrapped["related"] = _truncate(related, limit)
     s.messages.append({"role": "tool", "tool_call_id": tool_call["id"],
                        "content": json.dumps(wrapped, ensure_ascii=False)})
 

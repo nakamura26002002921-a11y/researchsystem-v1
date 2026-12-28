@@ -360,3 +360,21 @@
 - 修正: `LAYERS` の上下の説明、`__import__` の検出、`app.mount` を `features/web.py` の末尾へ移動、`AGENTS.md` の実行例。
 - 確認: pytest 全件成功、モック評価 100% か 88%(Q8 が実行ごとに揺れる。取り込み前の版でも同じ)、`deploy/smoke.py` 全項目 OK。追加例4つはコピー上で実装して成功。
 - 未検証: Docker イメージのビルドと起動、実 LLM。
+
+## 2026-12-28 PROMPT_QWEN「検索結果に根拠を添える」
+
+### やったこと
+- `features/agent_evidence.py` を追加し、検索0件時の数字・英字境界の空白リトライと、上位3件の `trace(why, depth=2, channel=agent)` を実装した。
+- 検索結果の配列は変えず、LLM向けツール結果に本文を含まない `related(id/title/type/via/from)` を追加した。
+- `related` の記録IDを引用検証と会話の `source_ids` に含め、来歴結果は重複排除した。権限判定は既存の `execute()` 経路に任せ、canary を返さないことをテストした。
+- `tests/test_architecture.py` と `docs/ARCHITECTURE.md` に新しい部品モジュールを登録し、`docs/DECISIONS.md` と `docs/EVALUATION.md` を更新した。
+
+### 実行したコマンドと結果
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv sync` → 成功。
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q` → **99 passed, 144 subtests passed**。
+- 一時DBで `labgraph.py seed --reset` → 30ノード、42エッジ。
+- 一時DBで `labgraph.py eval --user suzuki`(mock) → 再現率 **100%**、誤引用 **0**、記録なし **2/2**、エラー **0**。
+- `nvidia-smi` → NVIDIA driver に接続できず、実LLM評価は **未検証**。
+
+### 未解決・未検証
+- 今回の変更後の実LLM(Ollama)評価、Docker Compose のGPU実行は未検証。
