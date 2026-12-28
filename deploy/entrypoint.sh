@@ -1,6 +1,6 @@
 #!/bin/sh
 # DB が無いときだけシードする(起動のたびに --reset しない=データを消さない)。
-# 起動時の確認(初期パスワード・LLM 接続先)は features/web.py の main() が行う。
+# 起動時の確認(DBの利用者・LLM接続先)は features/web.py の main() が行う。
 set -e
 cd /app
 DB="${LABGRAPH_DB:-data/labgraph.db}"

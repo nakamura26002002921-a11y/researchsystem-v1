@@ -2,15 +2,21 @@
 import sys
 
 from features.llm import assert_private_url, external_llm_error, is_external_llm
-from lib.config import SEED_USERS, env
+from lib.admin import has_users
+from lib.config import db_path, env
+from lib.db import connect
 
 
 def check_startup() -> None:
     """起動前の確認。パスワードの値は出力しない(変数名だけ示す)。"""
-    missing = [f"LABGRAPH_INITIAL_PASSWORD_{n.upper()}" for n in SEED_USERS
-               if not env(f"LABGRAPH_INITIAL_PASSWORD_{n.upper()}")]
-    if missing:
-        sys.exit("初期パスワードが未設定のため起動しません: " + ", ".join(missing))
+    path = db_path()
+    if path.exists():
+        conn = connect(path)
+        try:
+            if not has_users(conn):
+                sys.exit("DBに利用者がいないため起動しません")
+        finally:
+            conn.close()
     if env("LLM_MODE", "mock") == "openai":
         try:
             assert_private_url(env("LLM_BASE_URL", "http://127.0.0.1:8000/v1"))

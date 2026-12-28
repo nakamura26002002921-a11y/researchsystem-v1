@@ -21,22 +21,26 @@ from tests.base import PASSWORDS, SeededCase
 class StartupChecks(unittest.TestCase):
     """起動時の確認(初期パスワード / LLM 接続先 / agent 上限)。値は出力しない。"""
 
-    def check(self, overrides):
+    def check(self, overrides, with_user=True):
         import lib.config
+        from lib.db import connect
         from features.web import check_startup  # import は本来の ROOT で(StaticFiles の mount があるため)
         with tempfile.TemporaryDirectory() as tmp:  # .env の無い場所で確認する(.env は移動も編集もしない)
+            db = Path(tmp) / "data" / "labgraph.db"
+            conn = connect(db)
+            if with_user:
+                conn.execute("INSERT INTO users (name, password_hash) VALUES (?, ?)", ("sato", "dummy"))
+                conn.commit()
+            conn.close()
+            env = {**PASSWORDS, **overrides, "LABGRAPH_DB": str(db)}
             with mock.patch.object(lib.config, "ROOT", Path(tmp)), \
-                    mock.patch.dict(os.environ, {**PASSWORDS, **overrides}):
+                    mock.patch.dict(os.environ, env):
                 return check_startup()
 
-    def test_missing_initial_password_refuses_startup(self):
-        for name in ("SATO", "SUZUKI", "TANAKA"):
-            with self.assertRaises(SystemExit) as cm:
-                self.check({f"LABGRAPH_INITIAL_PASSWORD_{name}": ""})
-            message = str(cm.exception)
-            self.assertIn(f"LABGRAPH_INITIAL_PASSWORD_{name}", message)
-            self.assertNotIn("pw-", message)
-            self.assertNotIn("poc-", message)
+    def test_empty_database_refuses_startup(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.check({}, with_user=False)
+        self.assertIn("利用者がいない", str(cm.exception))
 
     def test_external_llm_address_refuses_startup(self):
         with self.assertRaises(SystemExit):
