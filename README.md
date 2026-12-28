@@ -33,6 +33,20 @@ cd /Users/nakamuramashinnnosuke/Developments/lg
 
 管理者でない利用者には管理CLIの結果を返しません。利用者自身のパスワードは、ログイン後に画面の「パスワード変更」から変更できます。管理者の再設定や無効化では対象利用者のセッションも破棄されます。
 
+### 分野別の架空データ
+
+標準seedを作った後、管理者で分野別データを追加できます。`seed-domains` は既存DBを消さず、同じデータを再投入しても重複しません。新しい利用者のパスワードは保存時にランダム生成されるため、管理者が各自の初期パスワードを設定してください。
+
+```bash
+~/.local/bin/uv run python labgraph.py seed-domains --user sato
+~/.local/bin/uv run python labgraph.py user-password --user sato --name aoki
+~/.local/bin/uv run python labgraph.py user-password --user sato --name ito
+~/.local/bin/uv run python labgraph.py user-password --user sato --name ueno
+~/.local/bin/uv run python labgraph.py user-password --user sato --name mori
+```
+
+`aoki` はゲーム開発、`ito` は数学研究、`ueno` は歴史ゼミ、`mori` は数学研究と歴史ゼミを閲覧できます。各利用者でログインし、問いを検索して決定記録の「来歴を見る」を開くと、根拠までのつながりを確認できます。
+
 GUIのないサーバーへは、サーバー側の待受ポートを外部公開せずSSHトンネルを使います。Composeなら次のコマンドを手元のPCで実行し、SSHを開いたまま `http://127.0.0.1:8080/` をブラウザで開きます。`labgraph.py serve` を直接起動した場合は転送先とURLを8000にします。
 
 ```bash

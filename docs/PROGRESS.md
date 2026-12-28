@@ -626,3 +626,18 @@
 
 ### 未解決・未検証
 - C1〜C3の受入テストと、3分野のWeb・AI表示は未着手。
+
+## 2026-12-29 Phase 8 作業4: C1〜C3受入テストと文書
+
+### やったこと
+- `tests/test_domains.py` にC1〜C3を追加した。3分野のwhy来歴、設定コピーによる型・エッジ・ワークフロー追加、所属外記録の検索・取得・来歴・近傍・偽LLM・提案承認の遮断を確認する。
+- READMEに `seed-domains`、4利用者のパスワード設定、分野別ログイン確認の手順を追加した。
+- `explain_plan.md` のC状態を、全テスト通過後に「達成(テスト上)」へ更新した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_domains.py` → **3 passed in 9.60s**。
+- `~/.local/bin/uv run pytest -q` → **139 passed、144 subtests passed in 169.33s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 実LLMを使った分野横断評価、実ブラウザでの3分野確認、実機Docker smoke、バックアップは未検証。Cの受入テストは架空データ・モックLLM・一時DBでの結果。
