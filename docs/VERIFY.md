@@ -250,3 +250,27 @@ sh deploy/check_egress.sh (LABGRAPH_PROXY_PORT=18080)
 確認後、`docker compose -p labgraph-verify down -v` と
 `docker compose -p labgraph-verify-restore down -v` で一時リソースを削除した。
 実ブラウザ操作、GPU/vLLM、開発者以外による確認は未検証。
+
+## 2026-12-29 作業Bの再確認
+
+`labgraph-verify` と `labgraph-verify-restore` だけを使い、`LABGRAPH_PROXY_PORT=18080` と
+シェル内のランダムな初期パスワードで確認した。`labgraph-app:poc` は再ビルドした。
+
+```text
+docker compose -p labgraph-verify config --quiet -> 成功
+docker compose -p labgraph-verify build -> 成功(116.2秒、labgraph-app:pocを再作成)
+docker compose -p labgraph-verify up -d -> app/proxy起動、127.0.0.1:18080
+deploy/smoke.py -> 8項目すべて OK
+sh deploy/check_egress.sh -> app外部接続失敗 OK、proxy UI 200 OK
+admin-bootstrap / seed-domains -> 成功(users_created=4、projects_created=3、created=34、links=36)
+HTTPログイン、タスク作成、状態変更、議論追加、提案作成・承認 -> すべて成功
+backup -> 成功、docker compose cp -> 成功
+```
+
+復元先の新規プロジェクトへ `docker compose cp` した直後は、ファイルが `1000:1000`・`0600` で
+非rootのapp(uid 10001)から読めず、restoreが「復元元の整合性を確認できません」で失敗した。
+対象のバックアップファイルだけを `10001:10001` に変更して再実行し、復元に成功した。
+復元DBからHTTP作成タスク(状態done)、HTTP追加議論、承認済みAI提案(origin=ai)を検索して確認した。
+
+確認後、両プロジェクトを `down -v --remove-orphans` で片付けた。実ブラウザ、GPU/vLLM、
+開発者以外による確認は未検証。

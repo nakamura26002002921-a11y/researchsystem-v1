@@ -864,3 +864,24 @@
 
 ### 未解決・未検証
 - 作業Bの実Docker確認、作業C以降は未着手。
+
+## 2026-12-29 次段階 作業B: Docker実機確認
+
+### やったこと
+- `labgraph-verify` だけを対象にイメージを再ビルドし、ポート18080でapp/proxyを起動した。
+- smoke、egress、管理者初期化、分野データ投入、HTTPでのタスク・議論・提案承認を確認した。
+- バックアップを `docker compose cp` でホストの一時領域へ取り出し、`labgraph-verify-restore` の新規DBへ復元した。
+- `docker compose cp` 後のUID不一致（1000:1000、0600）を発見した。対象バックアップだけをapp UID(10001)に変更後、復元内容を確認した。
+- 2つの検証プロジェクトを `down -v --remove-orphans` で片付けた。既存の別プロジェクトは操作していない。
+
+### 実行したコマンドと結果
+- `docker compose -p labgraph-verify build` → 成功。`labgraph-app:poc` を再ビルドした。
+- `~/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:18080` → **8項目すべてOK**。
+- `LABGRAPH_PROXY_PORT=18080 sh deploy/check_egress.sh` → **外部接続失敗OK、UI 200 OK**。
+- HTTP確認 → **ログイン、タスク、状態変更、議論、提案承認すべて成功**。
+- backup / `docker compose cp` / restore → **UID修正後に成功**。復元DBのタスク、議論、承認済み提案を確認。
+- `docker compose -p labgraph-verify down -v --remove-orphans` と restore版 → **成功**。
+
+### 未解決・未検証
+- `docker compose cp` は非root実行時の所有者を引き継がず、復元前に所有者修正が必要だった。手順書への反映は作業Cで行う。
+- 実ブラウザ、GPU/vLLM、開発者以外によるハンドブック実行は未検証。
