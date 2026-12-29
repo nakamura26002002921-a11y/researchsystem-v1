@@ -1071,3 +1071,22 @@ git status --short
 
 ### 未解決・未検証
 - heldout質問の実LLM値は、改善前の測定(作業B)まで未実行。
+
+## 2026-12-29 作業B: 改善前の分野評価
+
+### やったこと
+- 作業Aのコミット `97a6890`、Ollama `qwen2.5:7b`、同一DBで `domain` と
+  `domain-heldout` を各2回測定した。
+- GPU空き7655 MiB、計算プロセスなしを確認した。
+- heldoutは質問別の失敗内容を読まず、分野別の再現率、誤引用、記録なし成功だけを記録した。
+
+### 実行したコマンドと結果
+- `ollama pull qwen2.5:7b` → 成功。指定モデルを検証用Composeで利用可能にした。
+- `docker compose -p labgraph-verify ... seed --reset` → 30ノード、42リンク。
+- `seed-domains` → 4利用者、3プロジェクト、34ノード、36リンク。
+- `eval --set domain` 2回、`eval --set domain-heldout` 2回 → **全4回完走、エラー0**。
+- 詳細な集計は `docs/EVALUATION.md` の「作業B」に記録した。
+- `~/.local/bin/uv run pytest -q` → **183 passed, 436 subtests passed in 303.42s**。
+
+### 未解決・未検証
+- 改善前のheldoutは2回とも全分野でE1基準未達。作業Cで採用基準と改善案を先に固定する。
