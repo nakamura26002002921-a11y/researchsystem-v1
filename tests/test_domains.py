@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,6 +30,32 @@ class RecordingSearchLLM:
                 "arguments": json.dumps({"q": "CANARY"}),
             }]}
         return {"content": "記録が見つかりません。", "tool_calls": []}
+
+
+class FixedDomainLLM:
+    """質問ごとの正解記録を取得して引用する偽LLM。"""
+
+    def __init__(self, expected):
+        self.expected = expected
+
+    def complete(self, messages, tools):
+        question = [message for message in messages if message["role"] == "user"][-1]["content"]
+        if not any(message["role"] == "tool" for message in messages):
+            if not self.expected[question]:
+                arguments = json.dumps({"q": "存在しない分野評価語"}, ensure_ascii=False)
+                return {"content": None, "tool_calls": [{"id": "domain-none", "name": "search_nodes",
+                                                          "arguments": arguments}]}
+            calls = [{"id": f"domain-{number}", "name": "get_node",
+                      "arguments": json.dumps({"id": node_id})}
+                     for number, node_id in enumerate(self.expected[question])]
+            return {"content": None, "tool_calls": calls}
+        if not self.expected[question]:
+            return {"content": "記録が見つかりません。", "tool_calls": []}
+        citations = " ".join(f"[{node_id}]" for node_id in self.expected[question])
+        return {"content": f"確認した記録です {citations}", "tool_calls": []}
+
+    def close(self):
+        pass
 
 
 class Domains(unittest.TestCase):
@@ -170,3 +198,26 @@ class Domains(unittest.TestCase):
                 for key in item["expect"]:
                     self.assertIn(key, mapping)
                     self.assertEqual(self.tool("get_node", item["user"], "agent", id=mapping[key])[0], 0)
+
+    def test_domain_evaluation_runs_per_question_user_and_records_e1(self):
+        from features import evaluate
+
+        mapping = key_to_id(self.db)
+        expected = {item["q"]: [mapping[key] for key in item["expect"]] for item in QUESTIONS}
+        output = Path(self.tmp.name) / "domain-eval.json"
+        with patch.object(evaluate, "make_llm", side_effect=lambda: FixedDomainLLM(expected)):
+            with redirect_stdout(StringIO()):
+                code = evaluate.run_domain(None, self.db, str(output), questions=QUESTIONS)
+        self.assertEqual(code, 0)
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(set(report["domains"]), {"game", "math", "history"})
+        self.assertTrue(all(summary["e1_pass"] for summary in report["domains"].values()))
+        self.assertEqual(report["summary"]["no_record_ok"], 12)
+
+    def test_domain_evaluation_rejects_user_and_missing_domain_data(self):
+        from features import evaluate
+
+        with redirect_stderr(StringIO()):
+            self.assertEqual(evaluate.run_domain("sato", self.db, questions=QUESTIONS), 1)
+            self.assertEqual(evaluate.run_domain(None, self.db, questions=[{
+                "domain": "game", "user": "aoki", "q": "missing", "expect": ["missing:key"]}],), 1)

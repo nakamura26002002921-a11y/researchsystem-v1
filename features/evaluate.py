@@ -1,13 +1,4 @@
-"""評価: 質問10問を AI に聞き、根拠の再現率・誤った引用の数・応答時間を測る。
-
-使い方: python3 labgraph.py eval [--user suzuki] [--db パス] [--trace]
-- 正解の根拠は import_key で持つ(記録IDはランダムなので、実行時に ID へ変換する)。
-- うち2問は「記録が見つかりません」が正解。
-- --trace はツールの入出力・回答本文も保存する(保存先は Git 管理外にすること)。
-- LLM_MODE=mock の数値は LLM の性能ではない(配管の確認)。
-
-読む順: run → evaluate_question → ask → score_result
-"""
+"""評価質問を実行し、根拠の再現率と誤引用を測る。"""
 import json
 import sys
 import time
@@ -30,6 +21,7 @@ from lib.db import key_to_id
 def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=None,
         trace: bool = False, commit: str = "unknown", limit: int | None = None,
         question_set: str = "standard") -> int:
+    user = user or "suzuki"
     db = Path(db or db_path())
     if not db.exists():
         print(f"DB がありません: {db}。先に labgraph.py seed を実行してください。", file=sys.stderr)
@@ -77,6 +69,65 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
               "questions": [row["record"] for row in rows], "summary": summary}
     prefix = "trace-eval" if trace else "eval"
     path = Path(out) if out else db.parent / f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+    save_report(path, report)
+    return 1 if summary["errors"] else 0
+
+
+def run_domain(user, db=None, out=None, trace: bool = False, commit: str = "unknown",
+               limit: int | None = None, questions: list[dict] | None = None) -> int:
+    """固定された分野質問を、質問ごとの利用者で評価する。"""
+    if user is not None:
+        print("--set domain では --user を指定できません", file=sys.stderr)
+        return 1
+    if limit is not None and limit < 1:
+        print("--limit は1以上で指定してください", file=sys.stderr)
+        return 1
+    db = Path(db or db_path())
+    if not db.exists():
+        print(f"DB がありません: {db}。先に seed と seed-domains を実行してください", file=sys.stderr)
+        return 1
+    questions = list(questions or [])
+    mapping = key_to_id(db)
+    expected = {key for item in questions for key in item.get("expect", [])}
+    if expected - mapping.keys():
+        print("分野データがありません。先に `labgraph.py seed-domains` を実行してください", file=sys.stderr)
+        return 1
+    mode = env("LLM_MODE", "mock")
+    policy_error = external_llm_error()
+    if policy_error:
+        print(policy_error, file=sys.stderr)
+        return 1
+    selected = questions[:limit] if limit is not None else questions
+    rows = []
+    for number, item in enumerate(selected, 1):
+        row = evaluate_question(item["user"], "explain_decision", item, db, mapping, trace)
+        print_row(number, row, item)
+        rows.append(row)
+    domains = {}
+    for domain in dict.fromkeys(item["domain"] for item in selected):
+        domain_rows = [row["score"] for item, row in zip(selected, rows) if item["domain"] == domain]
+        summary = summarize_scores(domain_rows)
+        summary["no_record_total"] = sum(item.get("no_record", False) for item in selected
+                                          if item["domain"] == domain)
+        summary["e1_pass"] = (summary["recall_mean"] >= 0.75
+                               and summary["wrong_citation_count"] <= 1
+                               and summary["no_record_ok"] >= 3)
+        domains[domain] = summary
+        print(f"分野 {domain}: 再現率 {summary['recall_mean']:.0%} / "
+              f"誤引用 {summary['wrong_citation_count']} / "
+              f"記録なし {summary['no_record_ok']}/{summary['no_record_total']} / "
+              f"E1 {'合格' if summary['e1_pass'] else '不合格'}")
+    summary = summarize_scores([row["score"] for row in rows])
+    report = {"agent_options": agent_options(), "timestamp": datetime.now(timezone.utc).isoformat(),
+              "llm_mode": mode, "llm_model": env("LLM_MODEL", "local-model"),
+              "question_set": "domain", "question_count": len(selected), "domains": domains,
+              "questions": [row["record"] for row in rows], "summary": summary}
+    if trace:
+        report["git_commit"] = commit
+    else:
+        report["mock_notice"] = "モックの数値は LLM の性能ではなく、ツール接続と採点処理の確認値です。" \
+            if mode == "mock" else None
+    path = Path(out) if out else db.parent / f"eval-domain-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
     save_report(path, report)
     return 1 if summary["errors"] else 0
 

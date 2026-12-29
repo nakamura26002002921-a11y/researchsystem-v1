@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--question", help="省略時は標準入力の JSON {question, history}")
 
     p = add("eval", run_eval, "質問10問で評価する")
-    p.add_argument("--user", default="suzuki")
+    p.add_argument("--user")
     p.add_argument("--workflow", default="explain_decision")
     p.add_argument("--db")
     p.add_argument("--out", help="結果 JSON の保存先")
@@ -71,8 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--commit", default="unknown", help="--trace 用: Git コミット番号")
     p.add_argument("--limit", type=int, help="先頭から実行する質問数")
     p.add_argument("--set", dest="question_set",
-                   choices=("standard", "standard2", "heldout", "fresh", "fresh2"),
-                   default="standard", help="評価セット(standard / standard2 / heldout / fresh / fresh2)")
+                   choices=("standard", "standard2", "heldout", "fresh", "fresh2", "domain"),
+                   default="standard", help="評価セット(standard / standard2 / heldout / fresh / fresh2 / domain)")
     return parser
 
 
@@ -157,6 +157,10 @@ def run_ask(args) -> int:
 
 def run_eval(args) -> int:
     from features import evaluate
+    if args.question_set == "domain":
+        from features import eval_domain_questions
+        return evaluate.run_domain(args.user, args.db, args.out, args.trace, args.commit, args.limit,
+                                   eval_domain_questions.QUESTIONS)
     return evaluate.run(args.user, args.workflow, args.db, args.out, args.trace, args.commit, args.limit,
                         args.question_set)
 

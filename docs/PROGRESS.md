@@ -811,3 +811,22 @@
 
 ### 未解決・未検証
 - 作業3の分野横断評価コマンド、作業4以降のDocker確認と実LLM評価は未着手。
+
+## 2026-12-29 次段階 作業3: 分野横断評価の実行機能
+
+### やったこと
+- `labgraph.py eval --set domain` を追加した。質問に設定された `user` を使い、全問を `explain_decision` で実行する。
+- 分野ごとに再現率、誤引用数、記録なしの成功数、E1判定を表示し、結果JSONの `domains` に保存する。
+- `--set domain --user ...` を理由付きで拒否し、分野データが無い場合は `seed-domains` を案内して停止する。
+- 偽LLMを使うテストで、質問者の切り替え、E1集計、JSON保存、拒否・データ不足を確認した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_domains.py` → **14 passed in 21.88s**。
+- 一時DBで `seed` → `admin-bootstrap` → `seed-domains` → `LLM_MODE=mock ~/.local/bin/uv run python labgraph.py eval --set domain ...` を全36問で実行し、最後まで完走してJSONを保存した。
+- 上記モック実行の分野別結果: game **再現率75%、誤引用0、記録なし3/4、E1合格**、math **50%、0、0/4、E1不合格**、history **50%、0、0/4、E1不合格**。
+- `LLM_MODE=mock ~/.local/bin/uv run python labgraph.py eval --set domain --user suzuki ...` → `--set domain では --user を指定できません`、終了コード1。
+- `~/.local/bin/uv run pytest -q` → **169 passed, 360 subtests passed in 270.28s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- モック実行のE1不合格は記録したが、実LLMの分野横断評価は未実行。作業4以降のDocker確認も未着手。
