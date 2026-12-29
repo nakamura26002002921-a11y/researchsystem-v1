@@ -901,3 +901,18 @@
 
 ### 未解決・未検証
 - 実ブラウザ、開発者以外による手順実行、GPU/vLLM、実LLM評価は未検証。
+
+## 2026-12-29 次段階 作業D: 同時実行の確認
+
+### やったこと
+- `tests/test_parallel_operations.py` を追加し、独立SQLite接続の5ワーカーでタスク状態変更、議論2件、提案承認、バックアップを同時実行した。
+- 同じ提案を2並行で承認し、勝者1件、敗者は「この提案は決定済みです」、作成ノード1件を確認した。
+- バックアップのSQLite整合性とセッション削除を確認した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_parallel_operations.py` → **2 passed in 2.64s**。
+- `~/.local/bin/uv run pytest -q` → **171 passed, 360 subtests passed in 265.45s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- このテストは同一ホストのSQLite並行処理を確認したもので、複数ホスト・ネットワークファイルシステムは対象外。
