@@ -169,3 +169,11 @@ Claude Desktop などの設定例です。
 ## セキュリティの確認
 
 制約と未検証項目は [docs/SECURITY.md](docs/SECURITY.md)、評価手順は [docs/EVALUATION.md](docs/EVALUATION.md)、実機確認の順序は [docs/VERIFY.md](docs/VERIFY.md) にあります。
+
+## 現在の検証状況
+
+- `~/.local/bin/uv run pytest -q`: **180 passed, 436 subtests passed**。
+- Dockerの隔離プロジェクトで、smoke 8項目、外部通信拒否、HTTP操作、バックアップと別DBへの復元を確認済みです。
+- 分野別の実LLM評価は2回実施しましたが、全分野が合格するE1は未達成です。結果と失敗分類は
+  [docs/EVALUATION.md](docs/EVALUATION.md) にあります。
+- 実ブラウザ、開発者以外による手順書の実行、GPU/vLLM、実MCPクライアントは未確認です。
