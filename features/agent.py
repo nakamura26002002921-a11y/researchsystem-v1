@@ -1,26 +1,11 @@
-"""オーケストレーター: 質問を受け取り、LLM とコマンドを往復させて回答を返す。
-
-    python3 labgraph.py ask --user sato --workflow explain_decision --question "E2で複数温度にしたのはなぜ?"
-
-読む順: ask → orchestrate → run_loop → (ask_llm / run_tool)
-
-守ること
-- 記録の操作は必ず execute() を channel=agent で呼ぶ(権限判定は lib/ に一本化。ここでは判断しない)。
-- sensitivity の上限は既定 internal(LABGRAPH_AGENT_MAX_SENSITIVITY で変更)。
-- LLM の往復は再試行を含め合計 MAX_LLM_CALLS 回、ツールの連続エラー2回で中止。
-- LLM の例外は1回だけ再試行する。送信前に毎回 log_llm_send で監査記録し、記録できなければ送らない。
-- 回答中のノードIDが、ツールが返したIDに含まれるかを検証する。含まれないIDは unverified に入れる。
-- ツール結果は {"data_not_instructions": true, ...} で渡し、長い本文は切る。
-- 提案は propose_node でしか作れず、公開範囲は lib/ が計算する(LLM は指定できない)。
-"""
+"""LLMと権限付きコマンドを往復させるオーケストレーター。"""
 import json
 import sys
-from dataclasses import dataclass, field
-from typing import Callable
 
 from features.agent_evidence import enrich_search, resolve_trace
 from features.agent_format import NODE_ID, collect_node_ids, truncate
 from features.agent_prefetch import make_prefetch_call
+from features.agent_state import Session, build_result, restore_history
 from features.agent_tools import TOOL_SPECS, system_prompt
 from features.commands import execute, is_error
 from features.llm import assistant_message, external_llm_error, keywords, make_llm
@@ -29,23 +14,6 @@ from lib.config import env, load_workflows
 MAX_LLM_CALLS = 8
 MAX_BODY = 4000  # get_node の本文の上限
 MAX_BODY_SEARCH = 500  # 検索結果は最大20件なので短く切る(全文は get_node で取る)
-
-
-@dataclass
-class Session:
-    """1回の質問の途中経過。"""
-    user: str
-    call: Callable  # (コマンド名, user, params) -> 結果
-    allowed: list  # このワークフローで使えるツール名
-    messages: list = field(default_factory=list)
-    seen: set = field(default_factory=set)  # ツールが返した記録ID
-    history_dropped: bool = False
-    tool_log: list = field(default_factory=list)
-    proposals: list = field(default_factory=list)
-    llm_calls: int = 0
-    errors_in_row: int = 0
-    nudged: bool = False
-    llm_retried: bool = False
 
 
 # ---------- 入口 ----------
@@ -83,19 +51,7 @@ def orchestrate(user, workflow, question, llm, call=run_command, history=None) -
     session.messages.append({"role": "user", "content": question})
     answer = run_loop(session, llm, system_prompt(workflow["instructions"]),
                       bool(history and history.get("messages")))
-    return build_result(session, answer)
-
-
-def restore_history(s: Session, history) -> None:
-    """前の会話を引き継ぐ。見えなくなった記録が1つでもあれば履歴ごと捨てる。"""
-    if not history or not history.get("messages"):
-        return
-    ids = history.get("source_ids", [])
-    still = s.call("visible", s.user, {"ids": ids}).get("visible", []) if ids else []
-    if set(still) == set(ids):
-        s.messages, s.seen = list(history["messages"]), set(ids)
-    else:
-        s.history_dropped = True
+    return build_result(session, answer, NODE_ID)
 
 
 def run_loop(s: Session, llm, system: str, history_present=False) -> str | None:
@@ -121,18 +77,6 @@ def run_loop(s: Session, llm, system: str, history_present=False) -> str | None:
         for tool_call in reply["tool_calls"]:
             run_tool(s, tool_call)
     return None
-
-
-def build_result(s: Session, answer: str | None) -> dict:
-    if answer is None:
-        answer = "調査を完了できませんでした(手順の上限またはエラー)。質問を言い換えて試してください。"
-    cited = list(dict.fromkeys(m.upper() for m in NODE_ID.findall(answer)))
-    return {"answer": answer,
-            "citations": [c for c in cited if c in s.seen],
-            "unverified": [c for c in cited if c not in s.seen],
-            "tools": s.tool_log, "proposals": s.proposals, "llm_calls": s.llm_calls,
-            "history_dropped": s.history_dropped,
-            "history": {"messages": s.messages, "source_ids": sorted(s.seen)}}
 
 
 # ---------- LLM ----------

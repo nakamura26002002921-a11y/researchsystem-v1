@@ -18,9 +18,10 @@ LAYERS = [
     ["lib.proposals", "lib.tasks", "lib.discussions", "lib.backup"],
     ["lib.importer"],
     ["features.commands", "features.llm", "features.agent_tools", "features.agent_evidence", "features.agent_format", "features.agent_prefetch", "features.web_models",
-     "features.eval_questions", "features.eval_domain_questions", "features.eval_report", "features.seed", "features.seed_domains",
+     "features.agent_state", "features.eval_questions", "features.eval_domain_questions", "features.eval_helpers",
+     "features.eval_report", "features.eval_scoring", "features.seed", "features.seed_domains",
      "features.admin", "features.backup", "features.web_auth", "features.web_metadata", "features.web_tasks", "features.web_discussions"],
-    ["features.agent", "features.mcp_server", "features.web_startup"],
+    ["features.agent", "features.mcp_server", "features.web_session", "features.web_startup"],
     ["features.web", "features.evaluate"],
     ["labgraph"],
 ]

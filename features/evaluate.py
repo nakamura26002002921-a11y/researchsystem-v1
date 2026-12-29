@@ -17,27 +17,13 @@ from pathlib import Path
 from features.agent import orchestrate, run_command
 from features.agent_format import collect_node_ids
 from features.agent_tools import agent_options
+from features.eval_helpers import UsageLLM
 from features.eval_questions import FRESH, FRESH2, HELDOUT, QUESTIONS, STANDARD2
 from features.eval_report import print_row, print_summary, save_report
+from features.eval_scoring import score_result, summarize_scores
 from features.llm import external_llm_error, make_llm
 from lib.config import db_path, env, load_workflows
 from lib.db import key_to_id
-
-
-class UsageLLM:
-    """LLM の使用量を記録するだけの包み。"""
-
-    def __init__(self, inner, usages: list):
-        self.inner, self.usages = inner, usages
-
-    def complete(self, messages, tools):
-        result = self.inner.complete(messages, tools)
-        self.usages.append(result.get("usage"))
-        return result
-
-    def close(self):
-        if hasattr(self.inner, "close"):
-            self.inner.close()
 
 
 # ---------- 全体の流れ ----------
@@ -158,41 +144,3 @@ def _json_or_text(value):
         return json.loads(value)
     except (TypeError, json.JSONDecodeError):
         return value
-
-
-# ---------- 採点 ----------
-def score_result(result: dict, item: dict, mapping: dict) -> dict:
-    """1問を採点する。"""
-    if "error" in result:
-        return {"recall": 0.0, "missing_ids": [], "unverified": [],
-                "error": result["error"], "no_record_ok": False,
-                "recall_included": not item.get("no_record"),
-                "wrong_citation_count": 0}
-    citations = set(result.get("citations", []))
-    unverified = sorted(result.get("unverified", []))
-    if item.get("no_record"):
-        ok = "記録が見つかりません" in result.get("answer", "") and not citations
-        return {"recall": 1.0 if ok else 0.0, "missing_ids": [],
-                "unverified": unverified, "error": None,
-                "no_record_ok": ok, "recall_included": False,
-                "wrong_citation_count": len(unverified)}
-    expect = {mapping[k] for k in item["expect"]}
-    missing = sorted(expect - citations)
-    return {"recall": len(expect & citations) / len(expect),
-            "missing_ids": missing, "unverified": unverified, "error": None,
-            "no_record_ok": False, "recall_included": True,
-            "wrong_citation_count": len(unverified)}
-
-
-def summarize_scores(scores: list[dict]) -> dict:
-    """score_result の一覧を集計する。"""
-    recalls = [s["recall"] for s in scores if s["recall_included"]]
-    times = [s["elapsed_seconds"] for s in scores]
-    return {"recall_mean": sum(recalls) / len(recalls) if recalls else 0.0,
-            "wrong_citation_count": sum(s["wrong_citation_count"] for s in scores),
-            "no_record_ok": sum(bool(s["no_record_ok"]) for s in scores),
-            "tool_call_question_count": sum(any(not t.get("prefetch") for t in s.get("tools", []))
-                                             for s in scores),
-            "response_seconds_mean": sum(times) / len(times) if times else 0.0,
-            "response_seconds_total": sum(times),
-            "errors": sum(bool(s["error"]) for s in scores)}

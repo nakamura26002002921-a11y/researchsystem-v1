@@ -793,3 +793,21 @@
 ### 未解決・未検証
 - 親を狭めた後も既存の議論ノードが作成時のlab可視性で取得できる挙動は、仕様判断待ち。タスクの狭小化は担当者検証により拒否される。
 - 作業2以降のファイル分割、分野評価実行、Docker確認、実LLM評価は未着手。
+
+## 2026-12-29 次段階 作業2: 上限に近いファイルの分割
+
+### やったこと
+- `features/agent.py` からセッション状態と結果整形を `features/agent_state.py` に分離した。
+- `features/evaluate.py` から使用量ラッパーを `features/eval_helpers.py`、採点と集計を `features/eval_scoring.py` に分離した。
+- `features/web.py` からセッション確認と認証APIを `features/web_session.py` に分離した。
+- 新しいモジュールを `tests/test_architecture.py` の既存の層に登録し、動作は変更しないようにした。
+- 分割後に判明した `web_session.py` の接続関数参照を修正した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_web.py tests/test_smoke.py` → **25 passed in 15.08s**。
+- 架空シードの一時DBで `LLM_MODE=mock ~/.local/bin/uv run python labgraph.py eval --user suzuki --db <一時DB>` → 記録あり8問の再現率 **0.875**、誤引用 **0**、記録なし **2/2**。
+- `~/.local/bin/uv run pytest -q` → **167 passed, 360 subtests passed in 264.04s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 作業3の分野横断評価コマンド、作業4以降のDocker確認と実LLM評価は未着手。

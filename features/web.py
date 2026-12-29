@@ -6,7 +6,7 @@
 import sys
 import threading
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -16,7 +16,6 @@ from features.web_models import (
     Chat,
     Decision,
     EdgeCreate,
-    Login,
     NodeCreate,
     NodeUpdate,
 )
@@ -24,17 +23,18 @@ from features.web_auth import build_router
 from features.web_metadata import build_router as build_metadata_router
 from features.web_tasks import build_router as build_tasks_router
 from features.web_discussions import build_router as build_discussions_router
+from features.web_session import build_router as build_session_router
 from features.llm import is_external_llm
 from features.web_startup import check_startup
-from lib import auth
 from lib.config import ROOT, db_path, env
-from lib.db import connect
 
 COOKIE = "labgraph_session"
 HOSTS = {"127.0.0.1", "localhost"}
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)  # CORS は設定しない(許可しない)
 histories: dict[str, dict] = {}  # 会話履歴。ログインセッションごと・プロセス内メモリのみ
 histories_lock = threading.Lock()
+session_router, current_user = build_session_router(COOKIE, db_path, env, is_external_llm,
+                                                    histories, histories_lock)
 
 
 @app.middleware("http")
@@ -50,54 +50,6 @@ async def guards(request: Request, call_next):
     if is_api:
         response.headers["Cache-Control"] = "no-store"  # 共有端末に前の利用者のデータを残さない
     return response
-
-
-def current_user(request: Request):
-    conn = connect(db_path())
-    try:
-        row = auth.session_user(conn, request.cookies.get(COOKIE, ""))
-    finally:
-        conn.close()
-    if row is None:
-        raise HTTPException(401, "ログインしてください")
-    return row
-
-
-# ---------- 認証 ----------
-@app.post("/api/login")
-def login(body: Login, response: Response):
-    conn = connect(db_path())
-    try:
-        user_id = auth.authenticate(conn, body.name, body.password)
-        if user_id is None:
-            raise HTTPException(401, "ユーザー名またはパスワードが正しくありません")
-        token = auth.create_session(conn, user_id)
-        conn.commit()
-    finally:
-        conn.close()
-    response.set_cookie(COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="strict", path="/")
-    return {"name": body.name}
-
-
-@app.post("/api/logout")
-def logout(request: Request, response: Response):
-    token = request.cookies.get(COOKIE, "")
-    conn = connect(db_path())
-    try:
-        auth.delete_session(conn, token)
-        conn.commit()
-    finally:
-        conn.close()
-    with histories_lock:
-        histories.pop(token, None)
-    response.delete_cookie(COOKIE, path="/")
-    return {"detail": "ログアウトしました"}
-
-
-@app.get("/api/me")
-def me(user=Depends(current_user)):
-    return {"id": user["id"], "name": user["name"], "llm_mode": env("LLM_MODE", "mock"),
-            "llm_external": is_external_llm()}
 
 
 # ---------- 参照・編集 ----------
@@ -181,6 +133,7 @@ def run(command: str, user, params: dict | None = None):
     return data
 
 app.include_router(build_router(current_user, COOKIE, histories, histories_lock))
+app.include_router(session_router)
 app.include_router(build_metadata_router(current_user, run))
 app.include_router(build_tasks_router(current_user, run))
 app.include_router(build_discussions_router(current_user, run))
