@@ -13,6 +13,7 @@ import yaml
 
 from lib import graph, nodes
 from lib.access import Actor, LGError, make_actor
+from lib.db import audit
 
 KEYS = {"key", "type", "title", "project", "visibility", "sensitivity", "links"}
 
@@ -42,6 +43,7 @@ def import_dir(conn, actor: Actor, directory: str) -> dict:
     report = run_import(conn, docs)
     if report["errors"]:
         raise LGError("\n".join(report["errors"]))  # 例外 → 全体ロールバック
+    audit(conn, actor, "import_md")
     return report
 
 

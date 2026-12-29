@@ -95,14 +95,18 @@ def update_node(conn, actor: Actor, node_id: str, *, version: int, title=None, b
 # ---------- 一覧・絞り込み ----------
 def visible_ids(conn, actor: Actor, ids: list[str]) -> list[str]:
     """渡されたIDのうち、いま見えるものだけ返す。"""
-    return [i for i in dict.fromkeys(ids) if find_visible(conn, actor, i) is not None]
+    visible = [i for i in dict.fromkeys(ids) if find_visible(conn, actor, i) is not None]
+    audit(conn, actor, "visible", visible)
+    return visible
 
 
 def list_projects(conn, actor: Actor) -> list[dict]:
     rows = conn.execute(
         "SELECT p.id, p.name FROM projects p JOIN memberships m ON m.project_id = p.id "
         "WHERE m.user_id = ? ORDER BY p.id", (actor.user_id,))
-    return [dict(r) for r in rows]
+    projects = [dict(r) for r in rows]
+    audit(conn, actor, "projects")
+    return projects
 
 
 def find_by_import_key(conn, actor: Actor, owner_id: int, key: str) -> dict | None:

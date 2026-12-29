@@ -75,6 +75,7 @@ def list_proposals(conn, actor: Actor, status: str | None = None) -> list[dict]:
             row = find_visible(conn, actor, link["to"])
             link["to_title"] = row["title"] if row is not None else None
         items.append(p)
+    audit(conn, actor, "proposals", [item["id"] for item in items])
     return items
 
 

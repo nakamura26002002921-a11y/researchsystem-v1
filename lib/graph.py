@@ -18,6 +18,7 @@ def add_edge(conn, actor: Actor, src_id: str, type: str, dst_id: str, note: str 
     old = conn.execute(
         "SELECT * FROM edges WHERE src_id=? AND type=? AND dst_id=?", (src_id, type, dst_id)).fetchone()
     if old is not None:
+        audit(conn, actor, "add_edge", [src_id, dst_id])
         return dict(old)
     edge_id = new_id(conn, "E", "edges")
     conn.execute("INSERT INTO edges VALUES (?,?,?,?,?,?,?)",

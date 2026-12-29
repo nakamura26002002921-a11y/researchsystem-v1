@@ -949,3 +949,18 @@
 ### 未解決・未検証
 - E1は2回とも全分野合格ではないため未達成。改善は行っていない。
 - 評価結果は架空データ・qwen2.5:7b・固定質問に限られ、一般性能を示さない。
+
+## 2026-12-29 次段階 作業H: 監査ログの確認
+
+### やったこと
+- 全データ操作と管理CLIの監査アクションを確認するテストを追加した。
+- `visible`、`projects`、`proposals`、重複エッジ、Markdown取り込みの監査漏れを追加した。
+- 本文、パスワード、`token_hash` が監査ログに残らないことを確認し、対応表をSECURITY.mdに記録した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_audit_coverage.py` → **1 passed in 4.89s**。
+- `~/.local/bin/uv run pytest -q` → **177 passed, 415 subtests passed in 278.19s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 監査ログ自体の改ざん防止はPoCの対象外。

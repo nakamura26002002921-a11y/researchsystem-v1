@@ -17,6 +17,24 @@
 - **Web**: 状態変更は JSON のみ(415)、CORS なし、Host は 127.0.0.1 / localhost のみ(421)、`/api` は no-store。画面は textContent のみ。ログアウト・401 でページ再読み込み。
 - **削除なし**、`import_key` は取り込み専用、監査ログに本文は残さない。
 
+## 監査ログの対応表(2026-12-29)
+
+作業Hで、CLI・Web・AI・MCPが通るデータ操作と管理CLIを確認した。監査行には時刻、利用者ID、
+チャネル、操作名、対象IDだけを保存し、本文・パスワード・セッショントークンは保存しない。
+
+| 操作群 | 操作名 |
+|---|---|
+| 記録 | `search`, `get_node`, `create_node`, `update_node`, `visible`, `projects` |
+| タスク | `tasks`, `set_task_state` |
+| 議論・グラフ | `discuss`, `discussions`, `add_edge`, `neighbors`, `trace` |
+| 提案 | `create_proposal`, `proposals`, `decide_proposal` |
+| 取り込み・LLM | `import_md`, `llm_send` |
+| 管理CLI | `admin_bootstrap`, `user_add`, `user_password`, `user_disable`, `project_add`, `member_add`, `member_remove`, `user_list`, `project_list` |
+| バックアップ | `backup` |
+
+`tests/test_audit_coverage.py` で全操作群を実行し、監査行のJSONに架空本文、パスワード、
+`token_hash` が含まれないことを確認した。監査ログ自体の改ざん防止はPoCの対象外である。
+
 ## 守れないこと・限界
 - CSRF トークンなし(JSON のみ + SameSite=Strict + CORS 不可に依存)。
 - TLS なし、レート制限なし。LAN 公開は TLS と認証の見直しが前提。
