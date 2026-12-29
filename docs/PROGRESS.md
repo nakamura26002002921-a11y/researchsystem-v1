@@ -776,3 +776,20 @@
 
 ### 未解決・未検証
 - 作業1以降の権限総当たり、ファイル分割、分野評価実行、Docker確認、実LLM評価は未着手。
+
+## 2026-12-29 次段階 作業1: 権限の総当たり確認
+
+### やったこと
+- `tests/test_permission_matrix_collab.py` を追加し、`web/cli/agent/mcp` × `private/project/lab` × `public/internal/restricted` × owner/担当者/同じプロジェクト/所属外の組み合わせを確認した。
+- `get_node`、検索、来歴、近傍で見えない記録の本文・題名・IDが出ないこと、originを含む結果でも同じことを確認した。
+- タスクの担当者・owner権限、AI/MCP状態変更拒否、議論の対象範囲継承、提案の権限継承、承認者制限を確認した。
+- 親記録の公開範囲を狭めた場合の議論とタスクの現状結果を確認した。仕様は変更していない。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_permission_matrix_collab.py` → **12 passed, 216 subtests passed in 60.80s**。
+- `~/.local/bin/uv run pytest -q` → **167 passed, 360 subtests passed in 247.06s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 親を狭めた後も既存の議論ノードが作成時のlab可視性で取得できる挙動は、仕様判断待ち。タスクの狭小化は担当者検証により拒否される。
+- 作業2以降のファイル分割、分野評価実行、Docker確認、実LLM評価は未着手。
