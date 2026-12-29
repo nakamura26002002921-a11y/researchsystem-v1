@@ -25,8 +25,8 @@ class DiscussionCase(SeededCase):
     def test_requested_scope_may_only_be_narrower(self):
         target = self.ok("create_node", "sato", type="note", title="公開範囲の対象", visibility="lab")
         narrow = self.ok("discuss", "suzuki", target=target["id"], title="狭い議論", body="x",
-                         visibility="private", sensitivity="public")["node"]
-        self.assertEqual((narrow["visibility"], narrow["sensitivity"]), ("private", "public"))
+                         visibility="private", sensitivity="restricted")["node"]
+        self.assertEqual((narrow["visibility"], narrow["sensitivity"]), ("private", "restricted"))
         broader = self.tool("discuss", "suzuki", target=target["id"], title="広い議論", body="x",
-                            sensitivity="restricted")
+                            sensitivity="public")
         self.assertEqual(broader[1]["status"], 400)

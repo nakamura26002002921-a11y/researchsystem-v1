@@ -34,8 +34,8 @@ def _permissions(target, visibility: str | None, sensitivity: str | None) -> dic
         raise LGError("議論の公開範囲または機密度が不正です")
     if VISIBILITIES.index(visibility) > VISIBILITIES.index(target["visibility"]):
         raise LGError("議論の公開範囲を対象より広くできません")
-    if SENSITIVITIES.index(sensitivity) > SENSITIVITIES.index(target["sensitivity"]):
-        raise LGError("議論の機密度を対象より高くできません")
+    if SENSITIVITIES.index(sensitivity) < SENSITIVITIES.index(target["sensitivity"]):
+        raise LGError("議論の機密度を対象より低くできません")
     if visibility == "project" and target["project_id"] is None:
         raise LGError("対象にプロジェクトがないため公開範囲をprojectにできません")
     return {"visibility": visibility, "sensitivity": sensitivity, "project_id": target["project_id"]}

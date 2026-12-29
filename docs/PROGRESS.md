@@ -752,3 +752,14 @@
 - E1の実LLMによる分野別評価は未実行。固定質問の正解・可視性だけを確認した。
 - F2の実機Docker smoke、F3の開発者以外による手順書実行、実ブラウザでの最終確認は未検証。
 - 直近のモック評価5回は作業1時点の **0.875 / 0.875 / 0.875 / 0.875 / 0.875** で、今回再実行していない。
+
+## 2026-12-29 Phase 9 議論機密度の補正
+
+### やったこと
+- 議論の機密度判定を補正し、対象より緩い値(public/internal)を拒否し、対象以上に厳しい値(restricted)だけを許可するようにした。
+- 既存の議論テストを新仕様に合わせ、agent経路ではrestricted議論が見えないことを確認するテストを追加した。
+- HANDBOOKの`.env`作成を既存ファイルを上書きしない形にした。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_discussions.py tests/test_discussion_permissions.py` → **13 passed in 4.52s**。
+- `~/.local/bin/uv run pytest -q` → **163 passed, 144 subtests passed in 195.36s**。

@@ -7,7 +7,7 @@
 リポジトリのある端末で、初期パスワードを `.env` に設定します。値はこの文書やシェル履歴に書きません。
 
 ```bash
-cp .env.example .env
+[ -f .env ] || cp .env.example .env  # 既存の .env は上書きしない
 # .env の LABGRAPH_INITIAL_PASSWORD_SATO/SUZUKI/TANAKA を設定
 docker compose up -d
 ```
