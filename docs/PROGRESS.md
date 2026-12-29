@@ -763,3 +763,16 @@
 ### 実行したコマンドと結果
 - `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_discussions.py tests/test_discussion_permissions.py` → **13 passed in 4.52s**。
 - `~/.local/bin/uv run pytest -q` → **163 passed, 144 subtests passed in 195.36s**。
+
+## 2026-12-29 次段階 作業0: 開始時の確認
+
+### やったこと
+- 更新された `PROMPT_QWEN.md` を `fb78d2c` にコミットした。AGENTS.md は変更していない。
+- コミット前の `git status --short` は空で、直近ログは `fb78d2c`、`b3fd8c1`、`fe8a6ec` だった。
+
+### 実行したコマンドと結果
+- `git status --short && git log --oneline -3` → statusは空、上記3コミットを確認。
+- `~/.local/bin/uv run pytest -q` → **163 passed, 144 subtests passed in 194.68s**。
+
+### 未解決・未検証
+- 作業1以降の権限総当たり、ファイル分割、分野評価実行、Docker確認、実LLM評価は未着手。
