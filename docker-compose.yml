@@ -34,7 +34,7 @@ services:
     volumes:
       - ./deploy/proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${LABGRAPH_PROXY_PORT:-8080}:8080"
     networks: [internal, external]
     depends_on: [app]
     restart: unless-stopped

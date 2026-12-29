@@ -57,8 +57,9 @@ class Client:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="http://127.0.0.1:8000")
+    parser.add_argument("--url", default=None)
     args = parser.parse_args()
+    base_url = args.url or f"http://127.0.0.1:{os.environ.get('LABGRAPH_PROXY_PORT', '8000')}"
     results = []
 
     def check(label, function):
@@ -69,14 +70,14 @@ def main() -> int:
             results.append((label, False))
 
     clients = {}
-    check("静的ファイル", lambda: _static(Client(args.url)))
-    check("未ログイン API", lambda: _unauthenticated(Client(args.url)))
-    check("誤パスワード", lambda: _wrong_password(Client(args.url)))
-    check("3利用者のログインと Cookie", lambda: _logins(args.url, clients))
+    check("静的ファイル", lambda: _static(Client(base_url)))
+    check("未ログイン API", lambda: _unauthenticated(Client(base_url)))
+    check("誤パスワード", lambda: _wrong_password(Client(base_url)))
+    check("3利用者のログインと Cookie", lambda: _logins(base_url, clients))
     check("E2 の来歴", lambda: _trace(clients["SUZUKI"]))
     check("チャットの引用検証", lambda: _chat(clients["SUZUKI"]))
-    check("CANARY の可視性", lambda: _canary(args.url, clients))
-    check("HTTP ガード", lambda: _guards(args.url, clients["SATO"]))
+    check("CANARY の可視性", lambda: _canary(base_url, clients))
+    check("HTTP ガード", lambda: _guards(base_url, clients["SATO"]))
 
     failed = False
     for label, ok in results:

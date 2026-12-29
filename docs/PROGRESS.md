@@ -830,3 +830,37 @@
 
 ### 未解決・未検証
 - モック実行のE1不合格は記録したが、実LLMの分野横断評価は未実行。作業4以降のDocker確認も未着手。
+
+## 2026-12-29 次段階 作業4: Docker実機確認
+
+### やったこと
+- Composeのproxy公開ポートを `LABGRAPH_PROXY_PORT` で変更できるようにし、smokeとegress確認も同じ環境変数を使うようにした。
+- `labgraph-verify` だけを使ってイメージを再ビルドし、ポート18080でapp/proxyを起動した。
+- seed済みDBへ管理者ブートストラップと分野データ投入を行い、HTTPでログイン、タスク作成、状態変更、議論追加、提案作成・承認を確認した。
+- 管理者CLIのバックアップを `docker compose cp` でホストへ取り出し、`labgraph-verify-restore` の新規DBへ復元してE2、タスク、承認済み提案を確認した。
+- 確認後、両検証プロジェクトを `down -v` で片付けた。実ブラウザは使っていない。
+
+### 実行したコマンドと結果
+- `docker compose config --quiet` → 成功。
+- `docker compose build` → 成功。`labgraph-app:poc` を再ビルドした。
+- `~/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:18080` → **全8項目 OK**。
+- `LABGRAPH_PROXY_PORT=18080 sh deploy/check_egress.sh` → 外部接続失敗 **OK**、UI **200**、終了コード0。
+- `docker compose -p labgraph-verify ... backup`、`docker compose cp`、`labgraph-verify-restore ... restore` → **成功**。
+- `~/.local/bin/uv run pytest -q` → **169 passed, 360 subtests passed in 258.02s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- `deploy/check_egress.sh` の直接実行は実行権限不足で失敗したため、`sh deploy/check_egress.sh` で確認した。
+- 実ブラウザ、開発者以外によるハンドブック実行、GPU/vLLM、実LLM評価は未検証。
+
+## 2026-12-29 次段階 作業A: 未コミット変更の引き継ぎ
+
+### やったこと
+- `git diff` を確認し、`PROMPT_QWEN.md` の作業A〜Lへの更新と、作業B向けのDocker公開ポート・smoke・egress・検証文書の変更を保持した。
+- 既存のDocker検証記録と変更内容が対応していることを確認した。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q` → **169 passed, 360 subtests passed in 268.80s**。
+
+### 未解決・未検証
+- 作業Bの実Docker確認、作業C以降は未着手。

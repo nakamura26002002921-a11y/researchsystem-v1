@@ -223,3 +223,30 @@ docker compose up -d app
 `deploy/trace_eval.py` は当時のファイル名で、現在は `labgraph.py eval --trace` である。10問のツール引数・検索件数・エラー・返却 ID・引用・usage を質問ごとに保存できる。2026-12-28 の Ollama/qwen2.5:7b 診断では、オーケストレーターの検索配列処理バグを修正後も、記録あり8問の再現率は0%、誤引用0、記録なし2/2、平均3.2秒だった。検索0件フォールバック、ツール説明変更、RULES 変更は各1回ずつ試したが結果に効果がなく撤回した。Ollama は `truncated=0` で、コンテキスト切り詰めは確認されなかった。
 
 これは調整に使った10問の診断であり、一般性能の評価ではない。最終状態では Ollama を停止し、mock 構成に戻して smoke 全8項目 OK、mock 評価は再現率100%・誤引用0・記録なし2/2、全 pytest は88件・144 subtests passを確認した。
+
+## 2026-12-29 作業4: labgraph-verify 実機確認
+
+`COMPOSE_PROJECT_NAME=labgraph-verify` と `LABGRAPH_PROXY_PORT=18080` を設定し、既存の
+プロジェクト・コンテナ・ボリュームには触れずに確認した。初期パスワードは一時的なランダム値を
+環境変数で渡し、表示・保存していない。
+
+実行したコマンドと結果:
+
+```text
+docker compose config --quiet -> 成功
+docker compose build -> 成功。labgraph-app:poc を再ビルドした
+docker compose up -d -> app/proxy 起動、127.0.0.1:18080 -> proxy:8080
+~/.local/bin/uv run python deploy/smoke.py --url http://127.0.0.1:18080
+  -> 全8項目 OK
+sh deploy/check_egress.sh (LABGRAPH_PROXY_PORT=18080)
+  -> appの外部接続は失敗、proxy経由UIは200、終了コード0
+```
+
+管理者CLIで `admin-bootstrap` と `seed-domains` を実行した後、HTTPでログイン、タスク作成、
+タスク状態変更、議論追加、提案作成、提案承認を行い、全て成功した。管理者CLIでバックアップを
+作成し、`docker compose cp` でホストの一時領域へ取り出した。別プロジェクト
+`labgraph-verify-restore` の新規DBへ復元し、E2、作成タスク、承認済み提案を確認した。
+
+確認後、`docker compose -p labgraph-verify down -v` と
+`docker compose -p labgraph-verify-restore down -v` で一時リソースを削除した。
+実ブラウザ操作、GPU/vLLM、開発者以外による確認は未検証。
