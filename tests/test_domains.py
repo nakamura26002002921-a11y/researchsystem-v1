@@ -14,6 +14,7 @@ from unittest.mock import patch
 import yaml
 
 from tests.base import ROOT
+from features.eval_domain_heldout import QUESTIONS as HELDOUT_DOMAIN
 from features.eval_domain_questions import QUESTIONS
 from lib.db import key_to_id
 
@@ -198,6 +199,35 @@ class Domains(unittest.TestCase):
                 for key in item["expect"]:
                     self.assertIn(key, mapping)
                     self.assertEqual(self.tool("get_node", item["user"], "agent", id=mapping[key])[0], 0)
+
+    def test_domain_heldout_questions_have_visible_expected_records(self):
+        grouped = {domain: [item for item in HELDOUT_DOMAIN if item["domain"] == domain]
+                   for domain in ("game", "math", "history")}
+        self.assertEqual({domain: len(items) for domain, items in grouped.items()},
+                         {"game": 12, "math": 12, "history": 12})
+        mapping = key_to_id(self.db)
+        for items in grouped.values():
+            self.assertEqual(sum(not item.get("no_record") for item in items), 8)
+            self.assertEqual(sum(item.get("no_record", False) for item in items), 4)
+            for item in items:
+                for key in item["expect"]:
+                    self.assertIn(key, mapping)
+                    self.assertEqual(self.tool("get_node", item["user"], "agent", id=mapping[key])[0], 0)
+
+    def test_domain_heldout_evaluation_uses_its_set_name(self):
+        from features import evaluate
+
+        mapping = key_to_id(self.db)
+        expected = {item["q"]: [mapping[key] for key in item["expect"]] for item in HELDOUT_DOMAIN}
+        output = Path(self.tmp.name) / "domain-heldout.json"
+        with patch.object(evaluate, "make_llm", side_effect=lambda: FixedDomainLLM(expected)):
+            with redirect_stdout(StringIO()):
+                code = evaluate.run_domain(None, self.db, str(output), questions=HELDOUT_DOMAIN,
+                                           question_set="domain-heldout")
+        self.assertEqual(code, 0)
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(report["question_set"], "domain-heldout")
+        self.assertTrue(all(summary["e1_pass"] for summary in report["domains"].values()))
 
     def test_domain_evaluation_runs_per_question_user_and_records_e1(self):
         from features import evaluate

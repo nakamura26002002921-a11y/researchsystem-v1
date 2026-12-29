@@ -1054,3 +1054,20 @@
 git status --short
 ~/.local/bin/uv run pytest -q
 ```
+
+## 2026-12-29 作業A: 分野別の最終確認質問を固定
+
+### やったこと
+- `features/eval_domain_heldout.py` にゲーム・数学・歴史を各12問追加した。
+- 各分野は記録あり8問、記録なし4問とし、`seed_domains/` の架空記録だけから正解を固定した。
+- 既存36問と異なる言い回しを使い、題名の単純な転記を避けた。
+- `eval --set domain-heldout` で選択できるようにし、質問者ごとの可視性と評価実行をテストした。
+- 質問を作った者がseedの内容を知っている限界は残るため、完全な盲検評価ではない。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_architecture.py tests/test_domains.py tests/test_evaluate.py`
+  → **25 passed in 83.88s**。
+- `~/.local/bin/uv run pytest -q` → **183 passed, 436 subtests passed in 305.07s**。
+
+### 未解決・未検証
+- heldout質問の実LLM値は、改善前の測定(作業B)まで未実行。

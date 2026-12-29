@@ -71,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--commit", default="unknown", help="--trace 用: Git コミット番号")
     p.add_argument("--limit", type=int, help="先頭から実行する質問数")
     p.add_argument("--set", dest="question_set",
-                   choices=("standard", "standard2", "heldout", "fresh", "fresh2", "domain"),
+                   choices=("standard", "standard2", "heldout", "fresh", "fresh2", "domain", "domain-heldout"),
                    default="standard", help="評価セット(standard / standard2 / heldout / fresh / fresh2 / domain)")
     return parser
 
@@ -157,10 +157,13 @@ def run_ask(args) -> int:
 
 def run_eval(args) -> int:
     from features import evaluate
-    if args.question_set == "domain":
-        from features import eval_domain_questions
+    if args.question_set in ("domain", "domain-heldout"):
+        from features import eval_domain_heldout, eval_domain_questions
+        questions = eval_domain_questions.QUESTIONS
+        if args.question_set == "domain-heldout":
+            questions = eval_domain_heldout.QUESTIONS
         return evaluate.run_domain(args.user, args.db, args.out, args.trace, args.commit, args.limit,
-                                   eval_domain_questions.QUESTIONS)
+                                   questions, args.question_set)
     return evaluate.run(args.user, args.workflow, args.db, args.out, args.trace, args.commit, args.limit,
                         args.question_set)
 

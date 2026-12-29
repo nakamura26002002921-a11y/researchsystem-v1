@@ -74,7 +74,8 @@ def run(user: str = "suzuki", workflow: str = "explain_decision", db=None, out=N
 
 
 def run_domain(user, db=None, out=None, trace: bool = False, commit: str = "unknown",
-               limit: int | None = None, questions: list[dict] | None = None) -> int:
+               limit: int | None = None, questions: list[dict] | None = None,
+               question_set: str = "domain") -> int:
     """固定された分野質問を、質問ごとの利用者で評価する。"""
     if user is not None:
         print("--set domain では --user を指定できません", file=sys.stderr)
@@ -120,14 +121,15 @@ def run_domain(user, db=None, out=None, trace: bool = False, commit: str = "unkn
     summary = summarize_scores([row["score"] for row in rows])
     report = {"agent_options": agent_options(), "timestamp": datetime.now(timezone.utc).isoformat(),
               "llm_mode": mode, "llm_model": env("LLM_MODEL", "local-model"),
-              "question_set": "domain", "question_count": len(selected), "domains": domains,
+              "question_set": question_set, "question_count": len(selected), "domains": domains,
               "questions": [row["record"] for row in rows], "summary": summary}
     if trace:
         report["git_commit"] = commit
     else:
         report["mock_notice"] = "モックの数値は LLM の性能ではなく、ツール接続と採点処理の確認値です。" \
             if mode == "mock" else None
-    path = Path(out) if out else db.parent / f"eval-domain-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+    prefix = question_set.replace("-", "_")
+    path = Path(out) if out else db.parent / f"eval-{prefix}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
     save_report(path, report)
     return 1 if summary["errors"] else 0
 

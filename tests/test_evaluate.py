@@ -137,3 +137,27 @@ class EvaluationCase(SeededCase):
         report = json.loads(output_path.read_text(encoding="utf-8"))
         self.assertEqual(report["question_set"], "fresh2")
         self.assertEqual(report["question_count"], 1)
+
+    def test_domain_heldout_set_is_selectable(self):
+        environment = os.environ.copy()
+        environment.update({"LABGRAPH_DB": self.db, "LLM_MODE": "mock"})
+        bootstrap = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "admin-bootstrap", "--name", "sato", "--db", self.db],
+            capture_output=True, text=True, env=environment,
+        )
+        self.assertEqual(bootstrap.returncode, 0, bootstrap.stdout + bootstrap.stderr)
+        domains = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "seed-domains", "--user", "sato", "--db", self.db],
+            capture_output=True, text=True, env=environment,
+        )
+        self.assertEqual(domains.returncode, 0, domains.stdout + domains.stderr)
+        output_path = Path(self._tmp.name) / "domain-heldout.json"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "labgraph.py"), "eval", "--set", "domain-heldout",
+             "--db", self.db, "--out", str(output_path)],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["question_set"], "domain-heldout")
+        self.assertEqual(report["question_count"], 36)
