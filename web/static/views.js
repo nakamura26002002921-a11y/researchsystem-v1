@@ -1,6 +1,6 @@
 "use strict";
 // 描画ヘルパー。ユーザー・LLM 由来の文字列は必ず textContent で表示し、
-// innerHTML には入れない(AGENTS.md コーディング規約)。
+// HTML文字列を組み立てず、DOM要素とtextContentだけで表示する。
 function el(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined && text !== null) node.textContent = String(text);

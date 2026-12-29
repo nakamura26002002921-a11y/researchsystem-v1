@@ -964,3 +964,18 @@
 
 ### 未解決・未検証
 - 監査ログ自体の改ざん防止はPoCの対象外。
+
+## 2026-12-29 次段階 作業I: 画面の安全確認と整理
+
+### やったこと
+- 静的JavaScript/HTMLに `innerHTML`、`insertAdjacentHTML`、`eval`、`Function`、`outerHTML` がないことをテストした。
+- 静的ファイル全ての配信、タスク・議論APIの未ログイン、Content-Type、権限外拒否を確認するテストを追加した。
+- 399行だった `app.js` を検索、記録詳細、タスク、パスワード、来歴の画面別ファイルへ分割し、最大170行にした。
+
+### 実行したコマンドと結果
+- `~/.local/bin/uv run pytest -q tests/test_static_security.py` → **3 passed, 21 subtests passed**。
+- `~/.local/bin/uv run pytest -q` → **180 passed, 436 subtests passed in 275.07s**。
+- `git diff --check` → 成功。
+
+### 未解決・未検証
+- 実ブラウザでの最終操作は未検証。静的配信とAPI境界はTestClientで確認した。
