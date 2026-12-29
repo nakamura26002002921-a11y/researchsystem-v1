@@ -139,14 +139,30 @@ def execute(name: str, user: str, params=None, *, flags: dict | None = None,
 def _build_params(spec: dict, params, flags: dict) -> dict:
     """CLI の文字列フラグ → 型変換 → params(dict か JSON 文字列)で上書き → 既定値を補う。
     定義していない引数は捨てる。"""
-    values = {name: _cast(spec[name][0], text) for name, text in flags.items()}
-    values.update(json.loads(params) if isinstance(params, str) else params or {})
-    for name, (_, default) in spec.items():
-        if name not in values:
-            if default is REQUIRED:
-                raise LGError(f"--{name} は必須です")
-            values[name] = default
-    return {name: values[name] for name in spec}
+    try:
+        values = {name: _cast(spec[name][0], text) for name, text in flags.items()}
+        parsed = json.loads(params) if isinstance(params, str) else params
+        if parsed is not None:
+            if not isinstance(parsed, dict):
+                raise ValueError("params must be an object")
+            values.update(parsed)
+        for name, (kind, default) in spec.items():
+            if name not in values:
+                if default is REQUIRED:
+                    raise LGError(f"--{name} は必須です")
+                values[name] = default
+            value = values[name]
+            if value is None and default is None:
+                continue
+            if kind is str and not isinstance(value, str):
+                raise ValueError(name)
+            if kind is int and (not isinstance(value, int) or isinstance(value, bool)):
+                raise ValueError(name)
+            if kind is bool and not isinstance(value, bool):
+                raise ValueError(name)
+        return {name: values[name] for name in spec}
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise LGError("引数の形式または型が不正です", 400) from exc
 
 
 def _cast(kind, text: str):
@@ -155,5 +171,8 @@ def _cast(kind, text: str):
     if kind == "json":
         return json.loads(text)
     if kind is bool:
-        return text.lower() in ("1", "true", "yes")
+        lowered = text.lower()
+        if lowered not in ("0", "1", "true", "false", "yes", "no"):
+            raise ValueError(text)
+        return lowered in ("1", "true", "yes")
     return text
