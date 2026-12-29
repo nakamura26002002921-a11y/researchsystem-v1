@@ -12,25 +12,42 @@
 docker compose up -d
 ```
 
+確認状況: Docker Composeでの起動は **確認済み**。初期パスワードはシェル履歴やログに残さず、
+`.env` の権限を `600` にします。実ブラウザでの確認は **未検証** です。
+
 ブラウザで `http://127.0.0.1:8080/` を開き、`sato` でログインします。初期3利用者のうち最初の管理者を決めます。
 
 ```bash
 docker compose exec app python labgraph.py admin-bootstrap --name sato
 ```
 
+確認状況: `admin-bootstrap` は **確認済み**。既存のseed利用者を最初の管理者にできます。
+
 ## 2. 利用者と分野を追加する
 
-管理者だけが次を実行できます。パスワードを求められたら、表示されない入力欄へ2回入力します。
+管理者だけが次を実行できます。対話端末ではパスワードを表示しない入力欄へ2回入力します。
+標準入力をパイプする非対話実行では、CLIが読む1行だけを渡します。次はbashでの例です。
 
 ```bash
-docker compose exec app python labgraph.py user-add --user sato --name nakamura
-docker compose exec app python labgraph.py user-password --user sato --name nakamura
+read -r -s -p "nakamura のパスワード: " NAKAMURA_PASSWORD; printf '\n'
+printf '%s\n' "$NAKAMURA_PASSWORD" | docker compose exec -T app python labgraph.py user-add --user sato --name nakamura
+unset NAKAMURA_PASSWORD
 docker compose exec app python labgraph.py seed-domains --user sato
-docker compose exec app python labgraph.py user-password --user sato --name aoki
-docker compose exec app python labgraph.py user-password --user sato --name ito
-docker compose exec app python labgraph.py user-password --user sato --name ueno
-docker compose exec app python labgraph.py user-password --user sato --name mori
+set_password() {
+  local name="$1" password
+  read -r -s -p "$name のパスワード: " password; printf '\n'
+  printf '%s\n' "$password" | docker compose exec -T app python labgraph.py user-password --user sato --name "$name"
+  unset password
+}
+set_password aoki
+set_password ito
+set_password ueno
+set_password mori
+unset -f set_password
 ```
+
+確認状況: 管理者による利用者追加、分野投入、4利用者のパスワード設定は **確認済み**。
+`docker compose exec -T` と標準入力1行の方法を実機で確認しました。
 
 分野データの所属は、aoki=ゲーム開発、ito=数学研究、ueno=歴史ゼミ、mori=数学研究と歴史ゼミです。
 
@@ -44,6 +61,9 @@ docker compose exec app python labgraph.py user-password --user sato --name mori
 
 記録が見えない場合、存在しない場合と同じ「指定された記録が見つかりません。」になります。権限外の記録IDを別の利用者へ渡さないでください。
 
+確認状況: HTTPによるログイン、記録・タスク・議論・質問・提案承認は **確認済み**。
+実ブラウザでの操作は **未検証** です。
+
 ## 4. バックアップと復元
 
 管理者が新しいファイルへバックアップします。既存ファイルは上書きされません。
@@ -53,8 +73,30 @@ docker compose exec app python labgraph.py backup --user sato --out /app/data/ba
 docker compose exec app python labgraph.py restore --from /app/data/backup-20261229.db --db /app/data/restored-20261229.db
 ```
 
-復元先を使う場合は、停止中の構成で `LABGRAPH_DB` を復元先へ切り替えてから起動します。復元したDBのセッションは空なので、全員が再ログインします。
+バックアップをボリュームの外へ取り出す場合は、次のようにします。`docker compose cp` で戻した
+ファイルはホストのUID・モードになることがあるため、非rootのapp(uid 10001)が読めるように
+所有者を直してから復元します。
+
+```bash
+HOST_BACKUP_DIR=$(mktemp -d)
+docker compose cp app:/app/data/backup-20261229.db "$HOST_BACKUP_DIR/backup.db"
+docker compose cp "$HOST_BACKUP_DIR/backup.db" app:/app/data/backup-from-host.db
+docker compose exec --user root app chown 10001:10001 /app/data/backup-from-host.db
+docker compose exec app python labgraph.py restore \
+  --from /app/data/backup-from-host.db --db /app/data/restored-20261229.db
+docker compose exec --user root app mv /app/data/labgraph.db /app/data/labgraph-before-restore.db
+docker compose exec --user root app mv /app/data/restored-20261229.db /app/data/labgraph.db
+docker compose restart app
+```
+
+`labgraph.db` を移動する前にアプリへの操作を止め、切り替え後に再起動します。復元したDBの
+セッションは空なので、全員が再ログインします。元のDBは `labgraph-before-restore.db` として
+残るため、不要になった後に管理者が確認してから別途扱います。
+
+確認状況: コンテナ内バックアップ、ホストへの取り出し、別DBへの復元、稼働DBへの切り替えは
+**確認済み**。実機では `docker compose cp` 後に所有者を直す必要がありました。
 
 ## 検証状況
 
-この環境では `docker --version` の存在だけを確認し、共有環境を変更する `docker compose up` は実行していません。したがって、上記Docker手順、実ブラウザ操作、実機での復元切り替えは未検証です。ローカルの自動テスト結果は `docs/PROGRESS.md` を参照してください。
+開発者以外による手順の実行は **未実施** です。実ブラウザの操作も **未検証** です。
+Dockerでの確認結果とローカルの自動テスト結果は `docs/VERIFY.md` と `docs/PROGRESS.md` を参照してください。
