@@ -1149,3 +1149,22 @@ git status --short
 
 ### 未解決・未検証
 - 3案とも不採用。採用状態は変更せず、作業Eの最終確認へ進む。
+
+## 2026-12-30 作業E: 採用後の最終確認
+
+### やったこと
+- 不採用後のコード(コミット `1d95e3e`)で `domain-heldout`、`standard`、`fresh2` を各2回測定した。
+- モデルは `qwen2.5:7b`。引用指示と事前実行はオフ。6回ともエラー0で完走した。
+- `domain-heldout` は2回とも全分野がE1基準未満だった。追加の改善はしていない。
+- `standard` は以前の 0.625 / 誤引用1 / 記録なし2/2 から下がっていない。
+- `fresh2` は以前の 0.8125 / 誤引用1 / 記録なし3/4 から、両回とも 0.5625 / 誤引用2 / 記録なし1/4 に下がった。
+
+### 実行したコマンドと結果
+- 検証コンテナ内の `eval --set domain-heldout|standard|fresh2 --trace --commit 1d95e3e` を各2回実行。
+- 開始 2026-12-30 03:19 JST、終了 03:31 JST、6回とも終了コード 0。
+- 分野別の値は `docs/EVALUATION.md` の「作業E」に記録した。
+- `UV_CACHE_DIR=/tmp/labgraph-uv-cache ~/.local/bin/uv run pytest -q`
+  → **183 passed, 436 subtests passed in 327.57s**。
+
+### 未解決・未検証
+- E1は未達成。作業F以降の確認はこれから行う。
