@@ -148,7 +148,7 @@ Claude Desktop などの設定例です。
 | 記録・来歴・提案の中身 | `lib/nodes.py` `graph.py` `proposals.py` |
 | 誰が何を見られるか | `lib/access.py` |
 
-ファイルの依存の向きや関数の並び順のルールは [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、追加の手順は [docs/ADDING_CODE.md](docs/ADDING_CODE.md) にあります。
+設計原則・依存方向・実装手順は [AGENTS.md](AGENTS.md) に集約しています。
 
 ## 利用者向けの使い方
 

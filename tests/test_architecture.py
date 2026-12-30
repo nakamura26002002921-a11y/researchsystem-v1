@@ -1,5 +1,4 @@
-"""「トップダウン」の条件を守るテスト。定義と理由は docs/ARCHITECTURE.md。
-条件を変えるときは、このファイルと docs/ARCHITECTURE.md を一緒に直す。"""
+"""AGENTS.md で定義したトップダウン規則を機械的に検査する。LAYERS が依存方向の実行可能な基準。"""
 import ast
 import re
 import symtable
