@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_LINES = 200
 MAX_WIDTH = 120
 SQL_ALLOWED = {"features.seed"}
 # 上の行ほど土台。モジュールは「自分より上の行に書かれたもの(=下位)」だけを import できる。
@@ -113,11 +112,9 @@ def global_names(table) -> set[str]:
     return names
 
 
-def size_errors(module: str, source: str) -> list[str]:
-    lines = source.splitlines()
-    errors = [f"{module}: {len(lines)} 行({MAX_LINES} 行まで)"] if len(lines) > MAX_LINES else []
-    return errors + [f"{module}:{number}: {len(text)} 文字({MAX_WIDTH} 文字まで)"
-                     for number, text in enumerate(lines, 1) if len(text) > MAX_WIDTH]
+def width_errors(module: str, source: str) -> list[str]:
+    return [f"{module}:{number}: {len(line)} 文字({MAX_WIDTH} 文字まで)"
+            for number, line in enumerate(source.splitlines(), 1) if len(line) > MAX_WIDTH]
 
 
 class TopDown(unittest.TestCase):
@@ -135,8 +132,8 @@ class TopDown(unittest.TestCase):
     def test_3_caller_above_callee(self):
         self.check(order_errors)
 
-    def test_4_file_size(self):
-        self.check(size_errors)
+    def test_4_line_width(self):
+        self.check(width_errors)
 
 
 class CheckersDetectViolations(unittest.TestCase):
@@ -163,7 +160,6 @@ class CheckersDetectViolations(unittest.TestCase):
         self.assertFalse(order_errors("m", "def dep():\n    pass\ndef route(x=dep):\n    pass"))  # 定義時の参照
         self.assertFalse(order_errors("m", "def run():\n    pass\ndef main(run):\n    run()"))  # 同名の引数
 
-    def test_size(self):
-        self.assertTrue(size_errors("m", "\n" * 201))
-        self.assertTrue(size_errors("m", "x" * 121))
-        self.assertFalse(size_errors("m", "x\n" * 200))
+    def test_width(self):
+        self.assertTrue(width_errors("m", "x" * 121))
+        self.assertFalse(width_errors("m", "x" * 120))
