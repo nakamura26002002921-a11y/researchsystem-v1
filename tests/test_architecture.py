@@ -14,7 +14,7 @@ def architecture_layers() -> list[list[str]]:
     """AGENTS.md を依存レイヤー定義の唯一の参照先にする。"""
     guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     block = re.search(
-        r"<!-- architecture-layers:start -->\\s*```python\\s*(.*?)\\s*```\\s*<!-- architecture-layers:end -->",
+        r"<!-- architecture-layers:start -->\s*```python\s*(.*?)\s*```\s*<!-- architecture-layers:end -->",
         guide,
         re.S,
     )
