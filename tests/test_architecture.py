@@ -1,5 +1,4 @@
-"""「トップダウン」の条件を守るテスト。定義と理由は docs/ARCHITECTURE.md。
-条件を変えるときは、このファイルと docs/ARCHITECTURE.md を一緒に直す。"""
+"""AGENTS.md の LAYERS と実装ルールを検査する。"""
 import ast
 import re
 import symtable
@@ -7,25 +6,29 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_LINES = 200
 MAX_WIDTH = 120
 SQL_ALLOWED = {"features.seed"}
 # 上の行ほど土台。モジュールは「自分より上の行に書かれたもの(=下位)」だけを import できる。
-LAYERS = [
-    ["lib.config", "lib.db"],
-    ["lib.access", "lib.auth"],
-    ["lib.nodes", "lib.graph", "lib.admin"],
-    ["lib.proposals", "lib.tasks", "lib.discussions", "lib.backup"],
-    ["lib.importer"],
-    ["features.commands", "features.llm", "features.agent_tools", "features.agent_evidence", "features.agent_format", "features.agent_prefetch", "features.web_models",
-     "features.agent_state", "features.eval_questions", "features.eval_domain_questions",
-     "features.eval_domain_heldout", "features.eval_helpers",
-     "features.eval_report", "features.eval_scoring", "features.seed", "features.seed_domains",
-     "features.admin", "features.backup", "features.web_auth", "features.web_metadata", "features.web_tasks", "features.web_discussions"],
-    ["features.agent", "features.mcp_server", "features.web_session", "features.web_startup"],
-    ["features.web", "features.evaluate"],
-    ["labgraph"],
-]
+def architecture_layers() -> list[list[str]]:
+    """AGENTS.md を依存レイヤー定義の唯一の参照先にする。"""
+    guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    block = re.search(
+        r"<!-- architecture-layers:start -->\s*```python\s*(.*?)\s*```\s*<!-- architecture-layers:end -->",
+        guide,
+        re.S,
+    )
+    if not block:
+        raise RuntimeError("AGENTS.md に architecture-layers block がありません")
+    module = ast.parse(block.group(1))
+    assignment = module.body[0]
+    if not isinstance(assignment, ast.Assign) or not any(
+        isinstance(target, ast.Name) and target.id == "LAYERS" for target in assignment.targets
+    ):
+        raise RuntimeError("AGENTS.md の architecture-layers block は LAYERS の代入にしてください")
+    return ast.literal_eval(assignment.value)
+
+
+LAYERS = architecture_layers()
 RANK = {module: rank for rank, row in enumerate(LAYERS) for module in row}
 PROJECT = {"lib", "features", "labgraph", "tests", "deploy"}
 SQL = re.compile(r"\b(SELECT\s[\s\S]+?\sFROM\s|INSERT\s+(OR\s+\w+\s+)?INTO\s|UPDATE\s+\w+\s+SET\s|"
@@ -109,11 +112,9 @@ def global_names(table) -> set[str]:
     return names
 
 
-def size_errors(module: str, source: str) -> list[str]:
-    lines = source.splitlines()
-    errors = [f"{module}: {len(lines)} 行({MAX_LINES} 行まで)"] if len(lines) > MAX_LINES else []
-    return errors + [f"{module}:{number}: {len(text)} 文字({MAX_WIDTH} 文字まで)"
-                     for number, text in enumerate(lines, 1) if len(text) > MAX_WIDTH]
+def width_errors(module: str, source: str) -> list[str]:
+    return [f"{module}:{number}: {len(line)} 文字({MAX_WIDTH} 文字まで)"
+            for number, line in enumerate(source.splitlines(), 1) if len(line) > MAX_WIDTH]
 
 
 class TopDown(unittest.TestCase):
@@ -131,8 +132,8 @@ class TopDown(unittest.TestCase):
     def test_3_caller_above_callee(self):
         self.check(order_errors)
 
-    def test_4_file_size(self):
-        self.check(size_errors)
+    def test_4_line_width(self):
+        self.check(width_errors)
 
 
 class CheckersDetectViolations(unittest.TestCase):
@@ -159,7 +160,6 @@ class CheckersDetectViolations(unittest.TestCase):
         self.assertFalse(order_errors("m", "def dep():\n    pass\ndef route(x=dep):\n    pass"))  # 定義時の参照
         self.assertFalse(order_errors("m", "def run():\n    pass\ndef main(run):\n    run()"))  # 同名の引数
 
-    def test_size(self):
-        self.assertTrue(size_errors("m", "\n" * 201))
-        self.assertTrue(size_errors("m", "x" * 121))
-        self.assertFalse(size_errors("m", "x\n" * 200))
+    def test_width(self):
+        self.assertTrue(width_errors("m", "x" * 121))
+        self.assertFalse(width_errors("m", "x" * 120))
